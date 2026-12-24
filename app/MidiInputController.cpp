@@ -1,6 +1,6 @@
 #include "MidiInputController.h"
 
-MidiInputController::MidiInputController (flow::MidiRecorder& r) : recorder (r)
+MidiInputController::MidiInputController (flow::MidiRecorder& r, std::function<void (const juce::MidiMessage&)> h) : recorder (r), heard (std::move (h))
 {
     refresh();
     connection = juce::MidiDeviceListConnection::make ([this]
@@ -83,8 +83,8 @@ void MidiInputController::handleIncomingMidiMessage (juce::MidiInput*, const juc
     const auto isLearning = learning.load (std::memory_order_acquire);
     const auto isPartPad = pad && flow::isSentBy (*pad, message.getRawData(), size);
 
-    // The only place where MIDI comes in. Whatever is added after this, an audio engine included,
-    // must be fed below this block: the pad or key for new parts never sounds.
+    // The only place where MIDI comes in. Whatever uses it, the audio engine included, must be fed
+    // below this block: the pad or key for new parts never sounds.
     if (isLearning || isPartPad)
     {
         if (const auto pressed = flow::pressedPad (message.getRawData(), size))
@@ -98,4 +98,5 @@ void MidiInputController::handleIncomingMidiMessage (juce::MidiInput*, const juc
     }
 
     recorder.push (clockNs, message.getRawData(), size);
+    if (! message.isSysEx()) heard (message);
 }

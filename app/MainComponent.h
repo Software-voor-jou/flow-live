@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioEngine.h"
 #include "LiveReadout.h"
 #include "MidiInputController.h"
 #include "MidiMonitor.h"
@@ -43,6 +44,12 @@ private:
     void toggleMonitor();
     void introducePad();
 
+    void togglePlayback();
+    void stopPlayback();
+    void showPlayback();
+    void seek (flow::PerformanceTime);
+    void openSoundPanel();
+
     void applyEdit (flow::Parts, bool tempoChanged);
     void editShown (flow::Interpretation, bool tempoChanged);
     void editTempo (std::optional<flow::TempoMap>);
@@ -65,7 +72,8 @@ private:
     juce::String recordingWarnings() const;
 
     flow::MidiRecorder recorder;
-    MidiInputController midi { recorder };
+    AudioEngine audio;
+    MidiInputController midi { recorder, [this] (const juce::MidiMessage& m) { audio.play (m); } };
     flow::Project project;
     std::vector<flow::MidiEvent> take;
     Transport transport = Transport::stopped;
@@ -93,8 +101,9 @@ private:
     RecordButton recordButton;
     IconButton newButton { "file.svg" }, openButton { "folder-open.svg" }, saveButton { "floppy-disk.svg" }, exportButton { "file-export.svg" },
                languageButton { "globe.svg" }, undoButton { "rotate-left.svg" }, redoButton { "rotate-right.svg" },
-               zoomOutButton { "magnifying-glass-minus.svg" }, zoomInButton { "magnifying-glass-plus.svg" }, zoomAllButton { "expand.svg" };
-    juce::TextButton halfButton { utf8 ("½×") }, doubleButton { utf8 ("2×") }, automaticButton, partButton, monitorButton { "MIDI" };
+               zoomOutButton { "magnifying-glass-minus.svg" }, zoomInButton { "magnifying-glass-plus.svg" }, zoomAllButton { "expand.svg" },
+               playButton { "play.svg" }, soundButton { "volume-high.svg" };
+    juce::TextButton halfButton { utf8 ("½×") }, doubleButton { utf8 ("2×") }, automaticButton, partButton, monitorButton { "MIDI" }, clickButton;
     juce::ComboBox deviceBox, meterBox, keyBox;
     juce::Label timeLabel, bpmLabel, tempoLabel, statusLabel, pedalLabel;
     juce::TooltipWindow tooltips { this, 600 };
@@ -104,6 +113,8 @@ private:
     LiveReadout readout;
     PadSetup padSetup { midi };
     std::optional<MidiInputController::Pedal> pedalShown;
+    flow::PerformanceTime playFrom;         ///< Where playback starts.
+    bool playbackShown = false;
     int partButtonLit = 0;                  ///< Ticks that the button still shows a press of the pad.
     std::unique_ptr<juce::DocumentWindow> monitor;
     std::unique_ptr<juce::FileChooser> chooser;

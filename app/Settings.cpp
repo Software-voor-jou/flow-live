@@ -25,4 +25,6 @@ void set (const juce::String& key, const juce::String& value)
     file.saveIfNeeded();
 }
 
+juce::File folder() { return location().getDefaultFile().getParentDirectory(); }
+
 } // namespace settings

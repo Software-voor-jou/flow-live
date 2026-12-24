@@ -10,7 +10,8 @@
 class MidiInputController final : private juce::MidiInputCallback
 {
 public:
-    explicit MidiInputController (flow::MidiRecorder&);
+    /** `heard` gets everything that is recorded as well, on the MIDI thread. */
+    MidiInputController (flow::MidiRecorder&, std::function<void (const juce::MidiMessage&)> heard);
     ~MidiInputController() override;
 
     /** Called on the message thread when devices come and go. */
@@ -48,6 +49,7 @@ private:
     void refresh();
 
     flow::MidiRecorder& recorder;
+    const std::function<void (const juce::MidiMessage&)> heard;
     juce::Array<juce::MidiDeviceInfo> available;
     juce::String preferred;
     std::unique_ptr<juce::MidiInput> input;

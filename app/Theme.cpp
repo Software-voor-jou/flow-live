@@ -115,7 +115,9 @@ void FlowLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x,
 }
 
 //==============================================================================
-IconButton::IconButton (const char* iconFile)
+IconButton::IconButton (const char* iconFile) { setIcon (iconFile); }
+
+void IconButton::setIcon (const char* iconFile)
 {
     for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
         if (juce::String (BinaryData::originalFilenames[i]) == iconFile)
@@ -127,6 +129,7 @@ IconButton::IconButton (const char* iconFile)
 
     jassert (icon != nullptr);
     if (icon != nullptr) icon->replaceColour (juce::Colours::black, theme::foam);
+    repaint();
 }
 
 void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)

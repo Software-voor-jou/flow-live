@@ -83,6 +83,23 @@ void TimelineView::showLive (std::vector<Note> n, const Parts& p, const LiveStat
     repaint();
 }
 
+void TimelineView::setCursor (PerformanceTime time, bool isPlaying)
+{
+    if (time == cursor && isPlaying == cursorMoves) return;
+    cursor = time;
+    cursorMoves = isPlaying;
+
+    // Turn the page when the cursor leaves the view.
+    const auto visible = static_cast<double> (getWidth() - gutter) / pixelsPerSecond;
+    if (isPlaying && (time.seconds() > firstSecond + 0.95 * visible || time.seconds() < firstSecond))
+    {
+        firstSecond = juce::jlimit (0.0, std::max (0.0, lengthSeconds - visible), time.seconds() - 0.05 * visible);
+        updateScrollBar();
+    }
+
+    repaint();
+}
+
 void TimelineView::setPlayhead (double seconds, float energy)
 {
     stopTimer();
@@ -288,6 +305,13 @@ void TimelineView::paint (juce::Graphics& g)
     {
         g.setColour (theme::foam.withAlpha (0.45f));
         g.fillRect (xAt (parts[i].start) - 0.75f, 0.0f, 1.5f, panel.getHeight());
+    }
+
+    if (! recording && ! notes.empty() && (cursorMoves || cursor.ns > 0))
+    {
+        g.setColour (cursorMoves ? theme::foam : theme::foam.withAlpha (0.55f));
+        const auto x = xAt (cursor);
+        if (x >= static_cast<float> (gutter)) g.fillRect (x - 0.75f, 0.0f, 1.5f, panel.getHeight());
     }
 
     if (recording && nextPart)
@@ -757,6 +781,8 @@ void TimelineView::mouseDown (const juce::MouseEvent& e)
         draggedBeat = beatNear (e.position.x);
     else if (const auto m = markerNear (e.getPosition()); m && std::abs (xAt (state().markers[*m].time) - e.position.x) < 6.0f)
         draggedMarker = m;
+    else if ((lane == Lane::notes || lane == Lane::tempo) && onSeek)
+        onSeek ({ std::max<std::int64_t> (0, timeAt (e.position.x).ns) });
 }
 
 void TimelineView::mouseDrag (const juce::MouseEvent& e)

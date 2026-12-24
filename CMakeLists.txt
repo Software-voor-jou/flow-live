@@ -33,6 +33,7 @@ enable_testing()
 # Domain and analysis. Must stay free of JUCE and any user interface.
 add_library(flow_core STATIC
     core/src/BeatModel.cpp
+    core/src/Click.cpp
     core/src/HarmonyAnalysis.cpp
     core/src/Interpretation.cpp
     core/src/LiveParts.cpp
@@ -52,6 +53,7 @@ target_link_libraries(flow_core PRIVATE flow_warnings)
 
 add_executable(flow_core_tests
     tests/main.cpp
+    tests/ClickTests.cpp
     tests/HarmonyTests.cpp
     tests/LiveTests.cpp
     tests/MidiFileTests.cpp
@@ -100,8 +102,11 @@ if(FLOW_BUILD_APP)
         assets/icons/globe.svg
         assets/icons/magnifying-glass-minus.svg
         assets/icons/magnifying-glass-plus.svg
+        assets/icons/play.svg
         assets/icons/rotate-left.svg
-        assets/icons/rotate-right.svg)
+        assets/icons/rotate-right.svg
+        assets/icons/stop.svg
+        assets/icons/volume-high.svg)
 
     juce_add_gui_app(FlowLive
         PRODUCT_NAME "FlowLive"
@@ -110,6 +115,7 @@ if(FLOW_BUILD_APP)
         BUNDLE_ID "nl.softwarevoorjou.flowlive"
         DOCUMENT_EXTENSIONS flow)
     target_sources(FlowLive PRIVATE
+        app/AudioEngine.cpp
         app/Language.cpp
         app/LiveReadout.cpp
         app/Main.cpp
@@ -117,7 +123,9 @@ if(FLOW_BUILD_APP)
         app/MidiInputController.cpp
         app/MidiMonitor.cpp
         app/PadSetup.cpp
+        app/Piano.cpp
         app/Settings.cpp
+        app/SoundPanel.cpp
         app/Theme.cpp
         app/TimelineView.cpp
         storage/ProjectFile.cpp)
@@ -126,13 +134,14 @@ if(FLOW_BUILD_APP)
         target_link_libraries(FlowLive PRIVATE "-framework Cocoa")
     endif()
     # Only our own files: JUCE modules are compiled into this target as well.
-    set_source_files_properties(app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Settings.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
+    set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
         PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
     target_include_directories(FlowLive PRIVATE storage)
     target_compile_definitions(FlowLive PRIVATE ${flow_juce_definitions}
+        JUCE_PLUGINHOST_AU=1
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:FlowLive,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:FlowLive,JUCE_VERSION>")
     target_link_libraries(FlowLive PRIVATE flow_core flowlive_assets
-        juce::juce_audio_devices juce::juce_data_structures juce::juce_gui_basics
+        juce::juce_audio_devices juce::juce_audio_processors juce::juce_data_structures juce::juce_gui_basics
         PUBLIC juce::juce_recommended_config_flags)
 endif()

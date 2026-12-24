@@ -22,7 +22,7 @@ Zie [architecture.md](architecture.md).
 | Confidence of "onbekend" | Gehaald | Losse noten, kwinten, clusters en willekeurige timing |
 | Grenzen handmatig corrigeerbaar | Gehaald | Correcties overleven heranalyse; in de app nagelopen |
 | Export opent in Logic Pro met juist tempo | **Open** | Python-bibliotheek `mido` leest het bestand; timing binnen 0,7 ms |
-| Tests voor conversie, tempo, lege en dichte input | Gehaald | 75 tests (met fase 2), waaronder property- en fuzztests |
+| Tests voor conversie, tempo, lege en dichte input | Gehaald | 78 tests (met fase 2), waaronder property- en fuzztests |
 
 Ook uitgevoerd: address- en undefined-behaviour-sanitizers, clang-tidy en een controle van de broncode met clang en libc++.
 

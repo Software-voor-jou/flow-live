@@ -27,6 +27,12 @@ public:
     std::function<void()> onSelect;
     std::size_t selectedPart() const { return selected; }
 
+    /** A place in the take was clicked: playback starts there. */
+    std::function<void (flow::PerformanceTime)> onSeek;
+
+    /** The place that is playing, or from which playback will start. Scrolls along while playing. */
+    void setCursor (flow::PerformanceTime, bool isPlaying);
+
     void show (const std::vector<flow::Note>&, const flow::Parts&);
 
     /** The same view while recording. What is not settled yet is drawn as provisional, and
@@ -101,6 +107,8 @@ private:
     std::size_t selected = 0;
     std::vector<std::vector<flow::LiveState::TempoPoint>> tempoLines;    ///< One for each part, never empty.
     std::optional<flow::PerformanceTime> nextPart;
+    flow::PerformanceTime cursor;
+    bool cursorMoves = false;
     bool recording = false;
     double playhead = 0.0;
     double liveBars = 16.0;                 ///< Bars in view while recording; the view scrolls after that many.

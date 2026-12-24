@@ -1,7 +1,9 @@
 #include "MainComponent.h"
 
 #include "ProjectFile.h"
+#include "SoundPanel.h"
 #include <BinaryData.h>
+#include "flow/Click.h"
 #include "flow/MidiFileExport.h"
 
 using namespace flow;
@@ -37,7 +39,7 @@ MainComponent::MainComponent()
 
     // The timeline first: lane controls lie on top of its left margin.
     for (auto* c : std::initializer_list<juce::Component*> { &timeline, &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton,
-                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
+                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
                                                              &deviceBox, &meterBox, &keyBox, &timeLabel, &bpmLabel, &tempoLabel, &statusLabel, &pedalLabel })
         addAndMakeVisible (c);
 
@@ -45,7 +47,7 @@ MainComponent::MainComponent()
     addChildComponent (padSetup);
 
     for (auto* b : std::initializer_list<juce::Button*> { &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton, &doubleButton,
-                                                          &automaticButton, &partButton, &monitorButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
+                                                          &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
         b->setWantsKeyboardFocus (false);
 
     for (auto* b : std::initializer_list<juce::Button*> { &exportButton, &halfButton, &doubleButton, &automaticButton, &partButton })
@@ -82,6 +84,12 @@ MainComponent::MainComponent()
         else if (transport == Transport::stopped) padSetup.open();
     };
     monitorButton.onClick = [this] { toggleMonitor(); };
+    playButton.onClick = [this] { togglePlayback(); };
+    soundButton.onClick = [this] { openSoundPanel(); };
+    clickButton.setClickingTogglesState (true);
+    clickButton.setToggleState (audio.clickIsOn(), juce::dontSendNotification);
+    clickButton.onClick = [this] { audio.setClickOn (clickButton.getToggleState()); };
+    timeline.onSeek = [this] (PerformanceTime t) { seek (t); };
     padSetup.onClose = [this] { showPadButton(); grabKeyboardFocus(); };
     undoButton.onClick = [this] { stepHistory (false); };
     redoButton.onClick = [this] { stepHistory (true); };
@@ -142,6 +150,7 @@ void MainComponent::toggleRecording()
         return showError (tr ("No MIDI input"), tr ("Connect a MIDI keyboard or choose an input."));
 
     padSetup.close();
+    stopPlayback();
 
     // Every take is a new project, so an earlier recording is never overwritten.
     leaveProject ([this]
@@ -162,6 +171,8 @@ void MainComponent::toggleRecording()
         bpmShown = 0.0;
         midi.takePress();
         readout.setState (live, {}, live.interpretation.tempoMap);
+        playFrom = {};
+        timeline.setCursor ({}, false);
         recorder.startAtFirstNote();
         transport = Transport::recording;
         refresh();
@@ -175,6 +186,7 @@ void MainComponent::finishRecording()
     transport = Transport::stopped;
 
     tracker.reset();
+    audio.forgetBeats();
 
     // What was followed live stays on screen until the more precise analysis replaces it.
     auto parts = liveParts.finish (live, extractNotes (take));
@@ -211,6 +223,8 @@ void MainComponent::timerCallback()
             followPerformance (seconds);
         }
     }
+
+    showPlayback();
 
     if (! padSetup.isVisible())
         if (const auto press = midi.takePress())
@@ -336,12 +350,82 @@ void MainComponent::showLive (const LiveState& state)
 
     if (live.tempoKnown)
     {
+        if (const auto start = recorder.startedAt())
+        {
+            const auto map = liveParts.parts (live, live.nextBeat).back().interpretation.tempoMap;
+            const auto position = map.barPositionOf ({ std::round (map.beatAt (live.nextBeat).beats) });
+            audio.expectBeat ({ *start + live.nextBeat.ns, static_cast<std::int64_t> (60.0e9 / live.bpm), position.beatInBar, map.meter().beatsPerBar() });
+        }
+
         const auto unit = live.interpretation.tempoMap.meter().isCompound() ? tr ("BPM per dotted quarter note") : tr ("BPM now");
         // Whole numbers, and only when it really moved: a figure that flickers cannot be read while playing.
         if (std::abs (live.bpm - bpmShown) > 0.7) bpmShown = std::round (live.bpm);
         bpmLabel.setText (juce::String (juce::roundToInt (bpmShown)), juce::dontSendNotification);
         tempoLabel.setText (unit + ", " + percent (live.confidence) + " " + tr ("sure"), juce::dontSendNotification);
     }
+}
+
+//==============================================================================
+void MainComponent::togglePlayback()
+{
+    if (audio.isPlaying()) return stopPlayback();
+    if (transport != Transport::stopped || project.events().empty()) return;
+
+    if (! audio.isRunning())
+        return showError (tr ("No audio output"), tr ("Choose an output under Sound."));
+
+    // From the end there is nothing to hear, so start again.
+    const auto end = project.events().back().time;
+    if (playFrom >= end) playFrom = {};
+    audio.start (project.events(), clicksFor (project.parts(), end), playFrom);
+    showPlayback();
+}
+
+void MainComponent::stopPlayback()
+{
+    audio.stop();
+    showPlayback();
+}
+
+void MainComponent::seek (PerformanceTime time)
+{
+    if (transport != Transport::stopped) return;
+    playFrom = time;
+    timeline.setCursor (time, false);
+
+    if (audio.isPlaying())
+    {
+        audio.stop();
+        togglePlayback();
+    }
+}
+
+/** Follows the engine, which also stops by itself at the end of the take. */
+void MainComponent::showPlayback()
+{
+    const auto isPlaying = audio.isPlaying();
+
+    if (isPlaying)
+    {
+        timeline.setCursor (audio.position(), true);
+        timeLabel.setText (clockText (audio.position().seconds()), juce::dontSendNotification);
+    }
+
+    if (isPlaying == playbackShown) return;
+    playbackShown = isPlaying;
+    playButton.setIcon (isPlaying ? "stop.svg" : "play.svg");
+    playButton.setTooltip (isPlaying ? tr ("Stop playback (P)") : tr ("Play the take with the click (P)"));
+
+    if (! isPlaying && transport == Transport::stopped)
+    {
+        timeline.setCursor (playFrom, false);
+        refresh();
+    }
+}
+
+void MainComponent::openSoundPanel()
+{
+    juce::CallOutBox::launchAsynchronously (std::make_unique<SoundPanel> (audio), soundButton.getScreenBounds(), nullptr);
 }
 
 //==============================================================================
@@ -469,6 +553,9 @@ void MainComponent::newProject()
 {
     leaveProject ([this]
     {
+        stopPlayback();
+        playFrom = {};
+        timeline.setCursor ({}, false);
         ++analysisRequest;
         analysing = false;
         project = {};
@@ -496,9 +583,13 @@ void MainComponent::openFile (const juce::File& file)
     if (transport != Transport::stopped)
         return showError (tr ("Recording in progress"), tr ("Stop the recording first."));
 
+    stopPlayback();
+
     if (const auto r = storage::load (file, project); r.failed())
         return showError (tr ("Cannot open project"), file.getFileName() + ": " + r.getErrorMessage() + ".\n" + tr ("The file was not changed."));
 
+    playFrom = {};
+    timeline.setCursor ({}, false);
     ++analysisRequest;
     analysing = false;
     takeCounters = {};
@@ -569,6 +660,11 @@ void MainComponent::showTexts()
     saveButton.setButtonText (tr ("Save"));
     exportButton.setButtonText (tr ("Export MIDI…"));
     automaticButton.setButtonText (tr ("Auto"));
+    soundButton.setButtonText (tr ("Sound"));
+    soundButton.setTooltip (tr ("Choose the piano or an Audio Unit, the volume and the output"));
+    clickButton.setButtonText (tr ("Click"));
+    clickButton.setTooltip (tr ("Hear the beats that FlowLive follows, while playing and during playback"));
+    playButton.setTooltip (tr ("Play the take with the click (P)"));
     undoButton.setTooltip (tr ("Undo"));
     redoButton.setTooltip (tr ("Redo"));
     zoomOutButton.setTooltip (tr ("Zoom out"));
@@ -628,6 +724,10 @@ void MainComponent::refresh()
     if (transport != Transport::recording)
         timeline.show (project.notes(), project.parts());
 
+    // Corrections are audible at once.
+    if (audio.isPlaying() && ! project.events().empty())
+        audio.setClicks (clicksFor (project.parts(), project.events().back().time));
+
     showPadButton();
     showPedal();
     const auto& s = shown();
@@ -641,6 +741,7 @@ void MainComponent::refresh()
     for (auto* c : std::initializer_list<juce::Component*> { &newButton, &openButton, &deviceBox }) c->setEnabled (stopped);
     for (auto* c : std::initializer_list<juce::Component*> { &saveButton, &keyBox }) c->setEnabled (hasTake);
     exportButton.setEnabled (hasTake && ! analysing);
+    playButton.setEnabled (hasTake);
     halfButton.setEnabled (tempoEditable);
     doubleButton.setEnabled (tempoEditable);
     automaticButton.setEnabled (hasTake && ! analysing);
@@ -685,7 +786,7 @@ void MainComponent::refresh()
     if (isWaitingForFirstNote())
         timeLabel.setText (clockText (0.0), juce::dontSendNotification);
 
-    if (stopped)
+    if (stopped && ! audio.isPlaying())
         timeLabel.setText (hasTake ? clockText (project.events().back().time.seconds()) : clockText (0.0), juce::dontSendNotification);
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
@@ -733,7 +834,9 @@ void MainComponent::resized()
     recordButton.setBounds (juce::Rectangle<int> (56, 56).withCentre ({ getWidth() / 2 - 44, header.getCentreY() }));
     timeLabel.setBounds (recordButton.getRight() + 6, header.getY(), 108, header.getHeight());
 
-    auto left = header.withRight (recordButton.getX() - 10);
+    playButton.setBounds (juce::Rectangle<int> (40, 36).withCentre ({ recordButton.getX() - 26, header.getCentreY() }));
+
+    auto left = header.withRight (playButton.getX() - 4);
     logoArea = left.removeFromLeft (38).withSizeKeepingCentre (38, 44);
     left.removeFromLeft (8);
     wordmarkArea = left.removeFromLeft (98);
@@ -779,6 +882,8 @@ void MainComponent::resized()
     footer.removeFromRight (10);
     place (footer, languageButton, 126, 28, true);
     place (footer, monitorButton, 62, 28, true);
+    place (footer, clickButton, 62, 28, true);
+    place (footer, soundButton, 100, 28, true);
     statusLabel.setBounds (footer);
 }
 
@@ -786,7 +891,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto command = [&] (int code, int extra = 0) { return key == juce::KeyPress (code, juce::ModifierKeys::commandModifier | extra, 0); };
 
-    if (key == juce::KeyPress::spaceKey) toggleRecording();
+    if (key == juce::KeyPress::spaceKey) { if (audio.isPlaying()) stopPlayback(); else toggleRecording(); }
+    else if (key.getTextCharacter() == 'p' && ! key.getModifiers().isAnyModifierKeyDown()) togglePlayback();
     else if (key == juce::KeyPress::returnKey && transport == Transport::recording) startPart (MidiInputController::nowNs());
     else if (command ('n')) newProject();
     else if (command ('o')) chooseAndOpen();

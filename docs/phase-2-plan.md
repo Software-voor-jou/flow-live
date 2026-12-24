@@ -8,6 +8,7 @@ Specificatie: [blueprint/02_MIDI_Layers_Quantization.md](blueprint/02_MIDI_Layer
 |---|---|---|
 | 1 | Live volgen: tempo, tel, akkoord en vullende tijdlijn | Gebouwd en op de Mac bespeeld |
 | 2 | Muzikale fasen met eigen tempo, starten met een pad, projectbestand versie 3 met migratie | Gebouwd; met een echt pad nog te proberen |
+| 2b | Klik en één AudioUnit-instrument, live en bij terugluisteren (op verzoek vervroegd uit projectfase 3 en 4) | Gebouwd; AudioUnits nog te proberen op de Mac |
 | 3 | Lagen per fase, afspelen via MIDI-uitgang, overdub, mute, solo, loop, volume | Na stap 2 |
 | 4 | Quantisering met sterkte en raster, A/B met het origineel | Na stap 3 |
 | 5 | Noten selecteren en beperkt bewerken; analyse over alle layers | Na stap 4 |

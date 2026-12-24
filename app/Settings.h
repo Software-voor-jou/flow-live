@@ -7,4 +7,7 @@ namespace settings
 {
     juce::String get (const juce::String& key);
     void set (const juce::String& key, const juce::String& value);
+
+    /** Where the settings file is, for other files that belong to this computer. */
+    juce::File folder();
 }

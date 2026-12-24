@@ -41,6 +41,7 @@ class IconButton final : public juce::TextButton
 {
 public:
     explicit IconButton (const char* iconFile);
+    void setIcon (const char* iconFile);
 
 private:
     void paintButton (juce::Graphics&, bool highlighted, bool down) override;
