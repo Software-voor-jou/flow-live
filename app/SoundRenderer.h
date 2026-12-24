@@ -34,6 +34,9 @@ public:
 
     /** Something else from the same place on, for corrections and the mix. Notes go on if only the clicks differ. */
     void change (flow::Playback);
+
+    /** The same music with notes added to it: nothing that sounds is interrupted. */
+    void extend (flow::Playback);
     void stop();
     bool isPlaying() const { return playing.load(); }
     flow::PerformanceTime position() const { return { positionNs.load() }; }
@@ -56,6 +59,7 @@ public:
     std::atomic<float> clickGain { 0.5f }, soundGain { 0.8f };
 
 private:
+    void replace (flow::Playback, bool mayInterrupt);
     void prepareInstrument (juce::AudioProcessor&) const;
     void collectPlayback (int numSamples, std::int64_t heardAtNs);
     void renderSound (int numSamples);

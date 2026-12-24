@@ -24,6 +24,7 @@ private:
     struct Row;
     void edit (std::size_t row, const std::function<void (flow::Mix&)>&);
     void showMenu (std::size_t row);
+    void rename (std::size_t row, const juce::String&);
 
     flow::Parts parts;
     std::size_t part = 0;

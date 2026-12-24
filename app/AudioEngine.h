@@ -50,6 +50,7 @@ public:
     void play (const juce::MidiMessage& m) { renderer.play (m); }
     void start (flow::Playback p, flow::PerformanceTime from) { renderer.start (std::move (p), from); }
     void change (flow::Playback p) { renderer.change (std::move (p)); }
+    void extend (flow::Playback p) { renderer.extend (std::move (p)); }
     std::int64_t loopBeganNs() const { return renderer.loopBeganNs(); }
     void stop() { renderer.stop(); }
     bool isPlaying() const { return renderer.isPlaying(); }

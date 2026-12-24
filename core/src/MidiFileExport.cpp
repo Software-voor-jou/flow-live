@@ -235,7 +235,7 @@ std::vector<std::uint8_t> exportMidiFile (const std::vector<MidiEvent>& events, 
     for (std::size_t i = 0; i < parts.size(); ++i)
         for (std::size_t j = 0; j < parts[i].layers.size(); ++j)
         {
-            if (j == layerTracks.size()) layerTracks.emplace_back().add (0, metaEvent (0x03, "Layer " + std::to_string (j + 2)));
+            if (j == layerTracks.size()) layerTracks.emplace_back().add (0, metaEvent (0x03, parts[i].layers[j].name.empty() ? "Layer " + std::to_string (j + 2) : parts[i].layers[j].name));
 
             for (const auto& n : notesOf (parts[i].layers[j]))
             {

@@ -26,6 +26,16 @@ std::optional<Loop> loopOf (const std::vector<Note>& take, const Parts&, std::si
     the events. Nothing when no note was played. */
 std::optional<Layer> makeLayer (const std::vector<MidiEvent>&, std::int64_t loopBeganNs, const Loop&);
 
+/** The same while still recording: only the notes that have ended, so that the loop can already
+    repeat them without touching a key or pedal that is still down. */
+std::optional<Layer> makeLayerSoFar (const std::vector<MidiEvent>&, std::int64_t loopBeganNs, const Loop&);
+
+/** Ends whatever is still held when recording stops. */
+void releaseAll (std::vector<MidiEvent>&, PerformanceTime);
+
+/** With the layer added to a part. When others are soloed, so is this one: what you play stays audible. */
+Parts withLayer (Parts, std::size_t index, Layer);
+
 /** Everything to be heard, ready for the audio thread. */
 struct Playback
 {

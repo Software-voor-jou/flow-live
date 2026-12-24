@@ -287,3 +287,46 @@ TEST ("layers: the exported file has a track for each of them")
     CHECK (std::count (text.begin(), text.end(), 'P') >= 4);                // pitch 80: on and off, twice
     CHECK (std::equal (without.begin() + 12, without.end(), with.begin() + 12));
 }
+
+TEST ("layers: while recording, notes repeat once they have ended, and held ones wait")
+{
+    const Song song;
+    const auto loop = *loopOf (song.notes(), song.parts, 0);
+    const auto began = at (2.0).ns;
+    std::vector<MidiEvent> played { event (3.0, 0x90, 80, 90) };
+    CHECK (! makeLayerSoFar (played, began, loop).has_value());             // still down
+
+    played.push_back (event (3.5, 0x80, 80, 0));
+    played.push_back (event (4.0, 0xb0, 64, 127));
+    played.push_back (event (4.1, 0x90, 81, 90));
+    played.push_back (event (4.2, 0x80, 81, 0));
+    CHECK (notesOf (*makeLayerSoFar (played, began, loop)).size() == 1);    // the pedal holds the second
+
+    played.push_back (event (5.0, 0xb0, 64, 0));
+    played.push_back (event (5.5, 0x90, 82, 90));
+    const auto notes = notesOf (*makeLayerSoFar (played, began, loop));
+    CHECK (notes.size() == 2);
+    CHECK (std::abs (notes[1].end.seconds() - loop.start.seconds() - 3.0) < 1e-6);
+
+    // Stopping with a key down gives that note its full length.
+    played.push_back (event (5.6, 0xb0, 64, 127));
+    releaseAll (played, at (7.0));
+    const auto all = notesOf (*makeLayer (played, began, loop));
+    CHECK (all.size() == 3 && std::abs (all[2].end.seconds() - all[2].start.seconds() - 1.5) < 1e-6);
+    const auto count = played.size();
+    releaseAll (played, at (8.0));
+    CHECK (played.size() == count);
+}
+
+TEST ("layers: a new layer is audible, also when another one is soloed")
+{
+    Song song;
+    const auto loop = *loopOf (song.notes(), song.parts, 0);
+    const auto map = song.parts[0].interpretation.tempoMap;
+    song.parts = withLayer (song.parts, 0, layerOn (loop, map, { 1.0 }, 80));
+    CHECK (! song.parts[0].layers[0].mix.solo);
+    song.parts[0].mix.solo = true;
+    song.parts = withLayer (song.parts, 0, layerOn (loop, map, { 2.0 }, 81));
+    const auto p = playbackOfLoop (song.take, song.parts, 0, loop);
+    CHECK (! strikes (p, 60).empty() && strikes (p, 80).empty() && ! strikes (p, 81).empty());
+}

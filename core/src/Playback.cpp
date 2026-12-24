@@ -1,7 +1,9 @@
 #include "flow/Playback.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 
 namespace flow
@@ -92,6 +94,15 @@ namespace
     /** Wheels and the like. Notes already contain the pedal, so that it holds only the notes of its own layer. */
     bool isExpression (const MidiEvent& e) { return ! e.isNoteOn() && ! e.isNoteOff() && ! e.isSustain(); }
 
+    /** At the same moment a key goes up before it goes down again. */
+    void sort (std::vector<MidiEvent>& events)
+    {
+        std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
+        {
+            return a.time != b.time ? a.time < b.time : ! a.isNoteOn() && b.isNoteOn();
+        });
+    }
+
     /** One key can only sound once, so a note that is struck again ends the earlier one and lasts for both. */
     std::vector<MidiEvent> toEvents (std::vector<Sounding> notes)
     {
@@ -124,15 +135,50 @@ namespace
         for (const auto& [key, n] : down) events.push_back (noteEvent (n.end, n, false));
         return events;
     }
+}
 
-    /** At the same moment a key goes up before it goes down again. */
-    void sort (std::vector<MidiEvent>& events)
+std::optional<Layer> makeLayerSoFar (const std::vector<MidiEvent>& played, std::int64_t loopBeganNs, const Loop& loop)
+{
+    constexpr PerformanceTime never { std::numeric_limits<std::int64_t>::max() };
+    std::vector<MidiEvent> ended;
+
+    for (const auto& n : extractNotes (played, never))
+        if (n.end != never)
+            for (const auto on : { true, false })
+                ended.push_back (noteEvent (on ? n.start.ns : n.end.ns, { n.start.ns, n.end.ns, n.pitch, n.channel, n.velocity }, on));
+
+    sort (ended);
+    return makeLayer (ended, loopBeganNs, loop);
+}
+
+void releaseAll (std::vector<MidiEvent>& events, PerformanceTime at)
+{
+    std::array<std::array<bool, 128>, 16> down {};
+    std::array<bool, 16> pedal {};
+
+    for (const auto& e : events)
     {
-        std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
-        {
-            return a.time != b.time ? a.time < b.time : ! a.isNoteOn() && b.isNoteOn();
-        });
+        const auto channel = static_cast<std::size_t> (e.channel());
+        if (e.isNoteOn() || e.isNoteOff()) down[channel][e.bytes[1] & 0x7f] = e.isNoteOn();
+        if (e.isSustain()) pedal[channel] = e.bytes[2] >= 64;
     }
+
+    if (! events.empty()) at = std::max (at, events.back().time);
+
+    for (std::size_t c = 0; c < 16; ++c)
+    {
+        for (std::size_t key = 0; key < 128; ++key)
+            if (down[c][key]) events.push_back ({ at, { static_cast<std::uint8_t> (0x80 | c), static_cast<std::uint8_t> (key), 0 }, 3 });
+        if (pedal[c]) events.push_back ({ at, { static_cast<std::uint8_t> (0xb0 | c), 64, 0 }, 3 });
+    }
+}
+
+Parts withLayer (Parts parts, std::size_t index, Layer layer)
+{
+    auto& part = parts[index];
+    layer.mix.solo = part.mix.solo || std::any_of (part.layers.begin(), part.layers.end(), [] (const Layer& l) { return l.mix.solo; });
+    part.layers.push_back (std::move (layer));
+    return parts;
 }
 
 Playback playbackOfTake (const std::vector<MidiEvent>& take, const Parts& parts)

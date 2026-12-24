@@ -46,6 +46,7 @@ De opname is laag 1 van elke fase. Een `Layer` is wat je over de loop van een fa
 - `loopOf`: hele maten vanaf maat 1, tot waar de fase is gespeeld. Een losse slotnoot op de eerste tel erna telt niet als extra maat. De grens ligt een achtste tel vóór de maatstreep, zodat een iets te vroege noot niet wegvalt.
 - `playbackOfLoop` en `playbackOfTake` maken een kant-en-klare lijst events voor de audio-thread, met mute, solo en volume verwerkt. Het pedaal zit al in de nootlengtes, zodat het pedaal van de ene laag de andere niet vasthoudt.
 - `analyseParts` krijgt alleen de noten van de opname. Een laag kan het tempo dus niet veranderen.
+- Tijdens het opnemen herhaalt de loop al wat klaar is: `makeLayerSoFar` laat noten weg die nog worden vastgehouden, en `extend` voegt de rest toe zonder klinkende noten af te breken.
 - `SoundRenderer::loopBeganNs` geeft het begin van ronde 0 op de klok van het keyboard. Daarmee krijgt elke gespeelde noot haar plaats in de loop.
 
 **Afwijking van de guardrails:** de audio-thread gebruikt nog een korte spinlock om van muziek of instrument te wisselen, en JUCE's `MidiMessageCollector` met een lock voor de noten van het keyboard. Beide worden alleen heel kort vastgehouden. In projectfase 3 worden ze vervangen door wachtrijen zonder lock.

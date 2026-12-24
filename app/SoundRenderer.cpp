@@ -96,14 +96,17 @@ void SoundRenderer::start (flow::Playback playback, flow::PerformanceTime from)
     positionNs = at;
 }
 
-void SoundRenderer::change (flow::Playback playback)
+void SoundRenderer::change (flow::Playback playback) { replace (std::move (playback), true); }
+void SoundRenderer::extend (flow::Playback playback) { replace (std::move (playback), false); }
+
+void SoundRenderer::replace (flow::Playback playback, bool mayInterrupt)
 {
     auto next = std::make_unique<flow::Playback> (std::move (playback));
     const juce::SpinLock::ScopedLockType lock (exchange);
     if (score == nullptr) return;
     const auto isSameMusic = score->events == next->events && score->start == next->start && score->end == next->end;
     std::swap (score, next);
-    if (! isSameMusic) shouldRelease = true;
+    if (mayInterrupt && ! isSameMusic) shouldRelease = true;
 }
 
 void SoundRenderer::stop()

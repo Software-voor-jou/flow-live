@@ -103,6 +103,7 @@ std::optional<Parts> startAt (Parts parts, const std::vector<Note>& notes, Perfo
     auto& after = parts[index].interpretation;
     // A layer sounds in every part that its notes fall in.
     parts[index].mix = parts[index - 1].mix;
+    parts[index].layerName = parts[index - 1].layerName;
     parts[index].layers = parts[index - 1].layers;
     parts[index - 1].loopBars = 0;
     after.markers.clear();

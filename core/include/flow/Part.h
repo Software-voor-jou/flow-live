@@ -19,6 +19,7 @@ struct Part
     Interpretation interpretation;
 
     Mix mix = {};                           ///< Of what was played in the take itself: layer 1.
+    std::string layerName = {};             ///< The user's name for layer 1; may be empty.
     std::vector<Layer> layers = {};         ///< Layer 2 and up.
     int loopBars = 0;                       ///< Chosen length of the loop; 0 follows what was played.
 

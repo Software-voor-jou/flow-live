@@ -195,6 +195,7 @@ namespace
             if (version >= 4)
             {
                 part.mix = readMix (member (p, "mix"));
+                if (p.hasProperty ("layerName")) part.layerName = text (p["layerName"]);     // came later
                 part.loopBars = static_cast<int> (integer (member (p, "loopBars"), 0, 10'000));
                 for (const auto& l : array (member (p, "layers"))) part.layers.push_back (readLayer (l));
             }
@@ -255,7 +256,7 @@ namespace
 
         return object ({ { "name", string (part.name) }, { "startNs", number (part.start.ns) }, { "tempo", tempo }, { "markers", markers },
                          { "dismissed", dismissed }, { "keys", keys }, { "userKey", string (s.userKey) },
-                         { "mix", mix }, { "loopBars", part.loopBars }, { "layers", layers } });
+                         { "mix", mix }, { "layerName", string (part.layerName) }, { "loopBars", part.loopBars }, { "layers", layers } });
     }
 
 } // namespace

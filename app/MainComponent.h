@@ -55,6 +55,7 @@ private:
     flow::Playback currentPlayback() const;
 
     void togglePlayback();
+    void rewind();
     void stopPlayback();
     void showPlayback();
     void seek (flow::PerformanceTime);
@@ -112,7 +113,7 @@ private:
     IconButton newButton { "file.svg" }, openButton { "folder-open.svg" }, saveButton { "floppy-disk.svg" }, exportButton { "file-export.svg" },
                languageButton { "globe.svg" }, undoButton { "rotate-left.svg" }, redoButton { "rotate-right.svg" },
                zoomOutButton { "magnifying-glass-minus.svg" }, zoomInButton { "magnifying-glass-plus.svg" }, zoomAllButton { "expand.svg" },
-               playButton { "play.svg" }, loopButton { "repeat.svg" }, soundButton { "volume-high.svg" };
+               playButton { "play.svg" }, loopButton { "repeat.svg" }, rewindButton { "backward-step.svg" }, soundButton { "volume-high.svg" };
     juce::TextButton halfButton { utf8 ("½×") }, doubleButton { utf8 ("2×") }, automaticButton, partButton, monitorButton { "MIDI" }, clickButton;
     juce::ComboBox deviceBox, meterBox, keyBox;
     juce::Label timeLabel, bpmLabel, tempoLabel, statusLabel, pedalLabel;
@@ -129,6 +130,8 @@ private:
     bool loopOn = false;
     flow::Loop layerLoop;                   ///< The loop that is being played over.
     std::size_t layerPart = 0;
+    std::optional<flow::Layer> layerSoFar;  ///< Already repeated while it is being recorded.
+    flow::PerformanceTime layerEnd;
     int partButtonLit = 0;                  ///< Ticks that the button still shows a press of the pad.
     std::unique_ptr<juce::DocumentWindow> monitor;
     std::unique_ptr<juce::FileChooser> chooser;

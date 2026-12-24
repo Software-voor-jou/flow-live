@@ -109,6 +109,7 @@ TEST ("storage: layers survive, and files from before them still open")
     parts[0].layers[1].mix.solo = true;
     parts[0].mix = { false, true, 0.8 };
     parts[0].loopBars = 8;
+    parts[0].layerName = "Akkoorden é";
     const Project original (example().events(), parts);
 
     Project opened;
@@ -118,7 +119,7 @@ TEST ("storage: layers survive, and files from before them still open")
     {
         const auto& a = original.parts()[0];
         const auto& b = opened.parts()[0];
-        return a.layers == b.layers && a.mix == b.mix && a.loopBars == b.loopBars;
+        return a.layers == b.layers && a.mix == b.mix && a.layerName == b.layerName && a.loopBars == b.loopBars;
     };
     CHECK (isSame());
 
@@ -128,6 +129,9 @@ TEST ("storage: layers survive, and files from before them still open")
         CHECK_MSG (storage::fromJson (json.replace (from, to), opened).failed(), from);
     }
     CHECK (isSame());
+
+    // The first files of schema 4 had no name for layer 1.
+    CHECK (storage::fromJson (json.replace ("\"layerName\"", "\"other\""), opened).wasOk() && opened.parts()[0].layerName.empty());
 
     // The recordings in tests/data are of schema 3.
     CHECK (storage::load (juce::File (FLOW_SOURCE_DIR).getChildFile ("tests/data/recording-4.flow"), opened).wasOk());

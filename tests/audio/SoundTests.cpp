@@ -483,3 +483,39 @@ TEST ("sound: a keyboard that is unplugged with keys down leaves no note hanging
     CHECK (notes.size() == 4);
     for (const auto& n : notes) CHECK_MSG (std::abs (n.end.seconds() - (n.start.seconds() > 4.0 ? 5.5 : 2.0)) < 1e-6, n.end.seconds());
 }
+
+TEST ("sound: a layer repeats while it is still being recorded, without disturbing what sounds")
+{
+    Log log;
+    SoundRenderer r;
+    r.prepare (48000.0, 128);
+    r.setInstrument (std::make_unique<Probe> (log));
+
+    // One second; the take holds a key over most of it.
+    Part part;
+    part.interpretation.tempoKnown = true;
+    part.interpretation.tempoMap = *TempoMap::create (0, { at (0.0), at (0.25), at (0.5), at (0.75), at (1.0) }, { 4 });
+    const Parts parts { part };
+    const std::vector<MidiEvent> take { event (0.0, 0x90, 40, 90), event (0.9, 0x80, 40, 0) };
+    const Loop loop { at (0.0), at (1.0), 1 };
+    r.start (playbackOfLoop (take, parts, 0, loop), at (0.0));
+
+    // In pass 0 a short note at 0.5 and one that is still down.
+    constexpr std::int64_t clock = 9'000'000'000'000;
+    render (r, 0.5, 2, clock);
+    r.play (now (juce::MidiMessage::noteOn (1, 72, 0.7f)));
+    render (r, 0.2, 2, clock + 500'000'000);
+    std::vector<MidiEvent> played { event (0.5, 0x90, 70, 100), event (0.55, 0x80, 70, 0), event (0.6, 0x90, 72, 100) };
+    for (auto& e : played) e.time.ns += clock;
+    log.heard.clear();
+    r.extend (playbackOfLoop (take, withLayer (parts, 0, *makeLayerSoFar (played, r.loopBeganNs(), loop)), 0, loop));
+
+    const auto strikes = [&] (int pitch) { return std::count_if (log.heard.begin(), log.heard.end(), [&] (const auto& h) { return h.message.isNoteOn() && h.message.getNoteNumber() == pitch; }); };
+    render (r, 0.15, 2, clock + 700'000'000);
+    CHECK (log.heard.empty());                                              // not a second time in this pass, nothing cut off
+    CHECK (log.down == (std::set<int> { 40, 72 }));
+    render (r, 1.0, 2, clock + 850'000'000);
+    CHECK_MSG (strikes (70) == 1, strikes (70));
+    render (r, 1.0, 2, clock + 1'850'000'000);
+    CHECK (strikes (70) == 2 && strikes (72) == 0 && log.down.contains (72));
+}

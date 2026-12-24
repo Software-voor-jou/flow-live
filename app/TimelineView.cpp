@@ -110,15 +110,15 @@ void TimelineView::showNewLayer (std::vector<Note> n)
     repaint();
 }
 
-void TimelineView::setCursor (PerformanceTime time, bool isPlaying)
+void TimelineView::setCursor (PerformanceTime time, bool isPlaying, bool reveal)
 {
-    if (time == cursor && isPlaying == cursorMoves) return;
+    if (! reveal && time == cursor && isPlaying == cursorMoves) return;
     cursor = time;
     cursorMoves = isPlaying;
 
     // Turn the page when the cursor leaves the view.
     const auto visible = static_cast<double> (getWidth() - gutter) / pixelsPerSecond;
-    if (isPlaying && (time.seconds() > firstSecond + 0.95 * visible || time.seconds() < firstSecond))
+    if ((isPlaying || reveal) && (time.seconds() > firstSecond + 0.95 * visible || time.seconds() < firstSecond))
     {
         firstSecond = juce::jlimit (0.0, std::max (0.0, lengthSeconds - visible), time.seconds() - 0.05 * visible);
         updateScrollBar();

@@ -38,7 +38,7 @@ MainComponent::MainComponent()
 
     // The timeline first: lane controls lie on top of its left margin.
     for (auto* c : std::initializer_list<juce::Component*> { &timeline, &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton,
-                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
+                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &rewindButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
                                                              &deviceBox, &meterBox, &keyBox, &timeLabel, &bpmLabel, &tempoLabel, &statusLabel, &pedalLabel })
         addAndMakeVisible (c);
 
@@ -47,7 +47,7 @@ MainComponent::MainComponent()
     addChildComponent (padSetup);
 
     for (auto* b : std::initializer_list<juce::Button*> { &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton, &doubleButton,
-                                                          &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
+                                                          &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &rewindButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
         b->setWantsKeyboardFocus (false);
 
     for (auto* b : std::initializer_list<juce::Button*> { &exportButton, &halfButton, &doubleButton, &automaticButton, &partButton })
@@ -86,6 +86,7 @@ MainComponent::MainComponent()
     monitorButton.onClick = [this] { toggleMonitor(); };
     playButton.onClick = [this] { togglePlayback(); };
     loopButton.onClick = [this] { toggleLoop(); };
+    rewindButton.onClick = [this] { rewind(); };
     layerPanel.onEdit = [this] (Parts parts) { applyEdit (std::move (parts), false); };
     soundButton.onClick = [this] { openSoundPanel(); };
     clickButton.setClickingTogglesState (true);
@@ -148,6 +149,7 @@ void MainComponent::toggleRecording()
     if (transport == Transport::layering)
     {
         recorder.stop();
+        layerEnd = { MidiInputController::nowNs() - recorder.startedAt().value_or (0) };
         transport = Transport::finishingLayer;
         return;
     }
@@ -413,6 +415,7 @@ void MainComponent::startLayer()
 
     take.clear();
     take.reserve (20'000);
+    layerSoFar.reset();
     recorder.start (MidiInputController::nowNs());
     transport = Transport::layering;
     refresh();
@@ -422,24 +425,36 @@ void MainComponent::followLayer()
 {
     recorder.drain (take);
     if (transport == Transport::finishingLayer) return finishLayer();
-    if (ticks % 3 != 0) return;
+    if (ticks % 3 != 0 || take.empty()) return;
 
-    // Keys that are still down grow along.
-    if (auto layer = makeLayer (take, audio.loopBeganNs() - recorder.startedAt().value_or (0), layerLoop))
-        timeline.showNewLayer (notesOf (*layer));
+    // Keys that are still down grow along, and the layer is in the list from its first note.
+    const auto began = audio.loopBeganNs() - recorder.startedAt().value_or (0);
+    const auto layer = makeLayer (take, began, layerLoop);
+    if (! layer) return;
+    timeline.showNewLayer (notesOf (*layer));
+    layerPanel.show (withLayer (project.parts(), layerPart, *layer), layerPart);
+
+    // What was played is repeated from the next pass on. Its place in this pass has gone by already.
+    auto ended = makeLayerSoFar (take, began, layerLoop);
+    if (! ended || (layerSoFar && ended->events->size() == layerSoFar->events->size())) return;
+    layerSoFar = std::move (ended);
+    audio.extend (playbackOfLoop (project.events(), withLayer (project.parts(), layerPart, *layerSoFar), layerPart, layerLoop));
 }
 
 void MainComponent::finishLayer()
 {
+    releaseAll (take, layerEnd);
     auto layer = makeLayer (take, audio.loopBeganNs() - recorder.startedAt().value_or (0), layerLoop);
     takeCounters = recorder.counters();
     take = {};
     transport = Transport::stopped;
     timeline.showNewLayer ({});
 
+    layerSoFar.reset();
     if (! layer) return refresh();
-    auto parts = project.parts();
-    parts[layerPart].layers.push_back (std::move (*layer));
+
+    auto parts = withLayer (project.parts(), layerPart, std::move (*layer));
+    if (audio.isPlaying()) audio.extend (playbackOfLoop (project.events(), parts, layerPart, layerLoop));
     applyEdit (std::move (parts), false);
 }
 
@@ -475,6 +490,16 @@ void MainComponent::seek (PerformanceTime time)
     {
         audio.start (currentPlayback(), playFrom);
     }
+}
+
+/** To the beginning of the take, or of the loop when one is on. Goes on playing if it was. */
+void MainComponent::rewind()
+{
+    if (transport != Transport::stopped || project.events().empty()) return;
+    const auto loop = currentLoop();
+    const PerformanceTime start { loop ? std::max<std::int64_t> (0, loop->start.ns) : 0 };
+    seek (start);
+    timeline.setCursor (start, audio.isPlaying(), true);
 }
 
 /** Follows the engine, which also stops by itself at the end of the take. */
@@ -745,6 +770,7 @@ void MainComponent::showTexts()
     clickButton.setTooltip (tr ("Hear the beats that FlowLive follows, while playing and during playback"));
     playButton.setTooltip (tr ("Play the take with the click (P)"));
     loopButton.setTooltip (tr ("Repeat the selected part, to play layers over it (L)"));
+    rewindButton.setTooltip (tr ("Back to the beginning (return)"));
     undoButton.setTooltip (tr ("Undo"));
     redoButton.setTooltip (tr ("Redo"));
     zoomOutButton.setTooltip (tr ("Zoom out"));
@@ -830,6 +856,7 @@ void MainComponent::refresh()
     for (auto* c : std::initializer_list<juce::Component*> { &saveButton, &keyBox }) c->setEnabled (hasTake);
     exportButton.setEnabled (hasTake && ! analysing);
     playButton.setEnabled (hasTake || isLayering());
+    rewindButton.setEnabled (hasTake);
     loopButton.setEnabled (hasTake && (s.tempoKnown || loopOn));
     halfButton.setEnabled (tempoEditable);
     doubleButton.setEnabled (tempoEditable);
@@ -867,7 +894,7 @@ void MainComponent::refresh()
     if (transport == Transport::recording)
         statusLabel.setText (isWaitingForFirstNote() ? tr ("Ready. Recording starts with your first note.") : tr ("Recording"), juce::dontSendNotification);
     else if (isLayering())
-        statusLabel.setText (tr ("Recording a layer. Stop with space; the loop goes on."), juce::dontSendNotification);
+        statusLabel.setText (tr ("Recording a layer. What you play repeats from the next pass on. Space ends the layer."), juce::dontSendNotification);
     else if (isLooping)
         statusLabel.setText (tr ("Loop of %1 bars. Record with space to add a layer.").replace ("%1", juce::String (currentLoop()->bars)) + recordingWarnings(), juce::dontSendNotification);
     else if (! hasTake)
@@ -929,9 +956,10 @@ void MainComponent::resized()
 
     playButton.setBounds (juce::Rectangle<int> (40, 36).withCentre ({ recordButton.getX() - 26, header.getCentreY() }));
 
-    loopButton.setBounds (playButton.getBounds().translated (-42, 0));
+    loopButton.setBounds (playButton.getBounds().translated (-40, 0));
+    rewindButton.setBounds (loopButton.getBounds().translated (-40, 0));
 
-    auto left = header.withRight (loopButton.getX() - 4);
+    auto left = header.withRight (rewindButton.getX() - 4);
     logoArea = left.removeFromLeft (38).withSizeKeepingCentre (38, 44);
     left.removeFromLeft (8);
     wordmarkArea = left.removeFromLeft (98);
@@ -992,6 +1020,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     else if (key.getTextCharacter() == 'p' && ! key.getModifiers().isAnyModifierKeyDown()) togglePlayback();
     else if (key.getTextCharacter() == 'l' && ! key.getModifiers().isAnyModifierKeyDown()) toggleLoop();
     else if (key == juce::KeyPress::returnKey && transport == Transport::recording) startPart (MidiInputController::nowNs());
+    else if (key == juce::KeyPress::returnKey || key == juce::KeyPress::homeKey) rewind();
     else if (command ('n')) newProject();
     else if (command ('o')) chooseAndOpen();
     else if (command ('s')) { if (! project.events().empty()) saveProject(); }

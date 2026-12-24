@@ -21,6 +21,7 @@ Per fase:
 | `keys` | Toonsoorthypothesen, beste eerst: `name`, `confidence`. |
 | `userKey` | Gekozen toonsoort, of leeg. |
 | `mix` | Van de opname zelf, laag 1: `muted`, `solo`, `volume` (0 tot 1). |
+| `layerName` | Naam van laag 1, of leeg. Mag ontbreken in oudere bestanden van versie 4. |
 | `loopBars` | Gekozen aantal maten van de loop; `0` volgt wat er gespeeld is. |
 | `layers` | Laag 2 en hoger, met de velden hieronder. |
 

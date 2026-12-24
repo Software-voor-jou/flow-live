@@ -31,7 +31,7 @@ public:
     std::function<void (flow::PerformanceTime)> onSeek;
 
     /** The place that is playing, or from which playback will start. Scrolls along while playing. */
-    void setCursor (flow::PerformanceTime, bool isPlaying);
+    void setCursor (flow::PerformanceTime, bool isPlaying, bool reveal = false);
 
     void show (const std::vector<flow::Note>&, const flow::Parts&);
 

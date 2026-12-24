@@ -47,8 +47,8 @@ Keyboard shortcuts: space, return, P, L, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. 
 ## Loops and layers
 
 1. Select a part and press the loop button or **L**. The part repeats in whole bars, with the breathing tempo you gave it.
-2. Press **Record** or space and play over it. You can go on for as many passes as you like; everything lands on the beat it was played on. Space again ends the layer, and the loop goes on.
-3. On the left of the notes, every layer has mute (**M**), solo (**S**) and volume. Click the name of a layer to remove it; undo brings it back.
+2. Press **Record** or space and play over it. What you play is repeated from the next pass on, and you can go on adding for as many passes as you like; everything lands on the beat it was played on. Space again ends the layer, and the loop goes on.
+3. On the left of the notes, every layer has mute (**M**), solo (**S**) and volume. Click the name of a layer to rename or remove it; undo brings it back.
 
 The first layer sets the tempo; the others follow it. Your first take is never changed. The loop is as long as you played; right-click the part for another number of bars.
 All layers share one instrument for now, so the volume changes how hard its notes are struck.
@@ -58,6 +58,7 @@ All layers share one instrument for now, so the volume changes how hard its note
 - **Sound** (at the bottom): choose an Audio Unit instrument, the volumes, the output, the buffer size in samples and the sample rate. A smaller buffer responds faster; a larger one prevents crackles. **Edit sound** opens the Audio Unit's own window. If Pianoteq is installed, FlowLive picks it the first time.
 - **Click** (at the bottom): a click at the detected tempo, higher on beat 1. Live, it starts as soon as the tempo is known.
 - **P** or the play button: listen back to the recording with the click. Click in the tempo or notes lane to choose where to start.
+- **Return** or the button left of loop: back to the beginning, or to the start of the loop. If it was playing, it goes on from there.
 - If another app also listens to your keyboard, choose **No sound** under **Sound**; otherwise you hear everything twice.
 
 ## Layout

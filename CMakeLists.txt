@@ -116,6 +116,7 @@ if(FLOW_BUILD_APP)
         assets/icons/globe.svg
         assets/icons/magnifying-glass-minus.svg
         assets/icons/magnifying-glass-plus.svg
+        assets/icons/backward-step.svg
         assets/icons/play.svg
         assets/icons/repeat.svg
         assets/icons/rotate-left.svg
