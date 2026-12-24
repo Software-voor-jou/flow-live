@@ -11,7 +11,7 @@ namespace flow
 
 bool Layer::operator== (const Layer& other) const
 {
-    return name == other.name && loopStart == other.loopStart && loopNs == other.loopNs && mix == other.mix
+    return name == other.name && loopStart == other.loopStart && loopNs == other.loopNs && mix == other.mix && sound == other.sound
            && (events == other.events || (events != nullptr && other.events != nullptr && *events == *other.events));
 }
 
@@ -181,6 +181,41 @@ Parts withLayer (Parts parts, std::size_t index, Layer layer)
     return parts;
 }
 
+Voice nextVoice (const Part& part, const LayerSound& sound)
+{
+    const auto same = std::count_if (part.layers.begin(), part.layers.end(), [&] (const Layer& l) { return l.sound == sound; });
+    return { sound, static_cast<int> (same) + 1 };
+}
+
+Voice voiceFor (const Part& part, std::size_t layer)
+{
+    const auto& sound = part.layers[layer].sound;
+    const auto end = part.layers.begin() + static_cast<std::ptrdiff_t> (layer) + 1;
+    return { sound, static_cast<int> (std::count_if (part.layers.begin(), end, [&] (const Layer& l) { return l.sound == sound; })) };
+}
+
+namespace
+{
+    /** Collects the notes per instrument. */
+    struct VoiceNotes
+    {
+        std::vector<Voice> voices;
+        std::vector<std::vector<Sounding>> notes;
+
+        std::vector<Sounding>& of (const Voice& voice)
+        {
+            const auto found = std::find (voices.begin(), voices.end(), voice);
+            const auto index = static_cast<std::size_t> (found - voices.begin());
+            if (found == voices.end())
+            {
+                voices.push_back (voice);
+                notes.emplace_back();
+            }
+            return notes[index];
+        }
+    };
+}
+
 Playback playbackOfTake (const std::vector<MidiEvent>& take, const Parts& parts)
 {
     Playback p;
@@ -197,6 +232,7 @@ Playback playbackOfTake (const std::vector<MidiEvent>& take, const Parts& parts)
 
     const auto takeNotes = extractNotes (take);
     std::vector<Sounding> notes;
+    VoiceNotes layers;
 
     for (std::size_t i = 0; i < parts.size(); ++i)
     {
@@ -206,16 +242,28 @@ Playback playbackOfTake (const std::vector<MidiEvent>& take, const Parts& parts)
         if (isAudible (part, part.mix))
             for (const auto& n : notesOfPart (takeNotes, parts, i)) notes.push_back ({ n.start.ns, n.end.ns, n.pitch, n.channel, scaled (n.velocity, part.mix.volume) });
 
-        for (const auto& layer : part.layers)
-            if (isAudible (part, layer.mix))
+        for (std::size_t l = 0; l < part.layers.size(); ++l)
+        {
+            auto& own = layers.of (voiceFor (part, l));     // also when muted, so that it is ready to come back
+            if (const auto& layer = part.layers[l]; isAudible (part, layer.mix))
                 for (const auto& n : notesOf (layer))
-                    if (n.start.ns < end) notes.push_back ({ std::max<std::int64_t> (0, n.start.ns), std::min (n.end.ns, end), n.pitch, n.channel, scaled (n.velocity, layer.mix.volume) });
+                    if (n.start.ns < end) own.push_back ({ std::max<std::int64_t> (0, n.start.ns), std::min (n.end.ns, end), n.pitch, n.channel, scaled (n.velocity, layer.mix.volume) });
+        }
     }
 
     p.events = toEvents (std::move (notes));
     for (const auto& e : take) if (isExpression (e)) p.events.push_back (e);
     sort (p.events);
     if (! p.events.empty()) p.end = std::max (p.end, p.events.back().time);
+
+    for (std::size_t v = 0; v < layers.voices.size(); ++v)
+    {
+        auto& events = p.voices.emplace_back (std::move (layers.voices[v])).events;
+        events = toEvents (std::move (layers.notes[v]));
+        sort (events);
+        if (! events.empty()) p.end = std::max (p.end, events.back().time);
+    }
+
     return p;
 }
 
@@ -225,32 +273,49 @@ Playback playbackOfLoop (const std::vector<MidiEvent>& take, const Parts& parts,
     const auto length = loop.lengthNs();
     const auto isInside = [&] (PerformanceTime t) { return t >= loop.start && t < loop.end; };
     std::vector<Sounding> notes;
+    VoiceNotes layers;
 
     // The previous pass as well, for what rings on into this one.
-    const auto add = [&] (const Note& n, std::int64_t end, double volume)
+    const auto add = [&] (std::vector<Sounding>& to, const Note& n, std::int64_t end, double volume)
     {
         if (! isInside (n.start)) return;
         for (const auto shift : { -length, std::int64_t { 0 } })
-            notes.push_back ({ n.start.ns + shift, std::min (end, n.start.ns + length - shortestNs) + shift, n.pitch, n.channel, scaled (n.velocity, volume) });
+            to.push_back ({ n.start.ns + shift, std::min (end, n.start.ns + length - shortestNs) + shift, n.pitch, n.channel, scaled (n.velocity, volume) });
     };
 
     if (isAudible (part, part.mix))
-        for (const auto& n : notesOfPart (extractNotes (take), parts, index)) add (n, std::min (n.end.ns, loop.end.ns), part.mix.volume);
+        for (const auto& n : notesOfPart (extractNotes (take), parts, index)) add (notes, n, std::min (n.end.ns, loop.end.ns), part.mix.volume);
 
-    for (const auto& layer : part.layers)
-        if (isAudible (part, layer.mix))
-            for (const auto& n : notesOf (layer)) add (n, n.end.ns, layer.mix.volume);
+    for (std::size_t l = 0; l < part.layers.size(); ++l)
+    {
+        auto& own = layers.of (voiceFor (part, l));         // also when muted, so that it is ready to come back
+        if (const auto& layer = part.layers[l]; isAudible (part, layer.mix))
+            for (const auto& n : notesOf (layer)) add (own, n, n.end.ns, layer.mix.volume);
+    }
 
     Playback p;
     p.start = loop.start;
     p.end = loop.end;
     p.loops = true;
 
-    for (const auto& e : toEvents (std::move (notes)))
+    const auto onePass = [&] (std::vector<Sounding> all)
     {
-        if (isInside (e.time)) p.events.push_back (e);
-        else if (e.time == loop.end && e.isNoteOff()) { p.events.push_back (e); p.events.back().time.ns -= 1; }
-    }
+        std::vector<MidiEvent> events;
+
+        for (auto e : toEvents (std::move (all)))
+        {
+            if (e.time == loop.end && e.isNoteOff()) e.time.ns -= 1;
+            if (isInside (e.time)) events.push_back (e);
+        }
+
+        sort (events);
+        return events;
+    };
+
+    p.events = onePass (std::move (notes));
+
+    for (std::size_t v = 0; v < layers.voices.size(); ++v)
+        p.voices.emplace_back (std::move (layers.voices[v])).events = onePass (std::move (layers.notes[v]));
 
     if (isAudible (part, part.mix))
         for (const auto& e : take)

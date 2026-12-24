@@ -87,7 +87,17 @@ struct LayerPanel::Row final : public juce::Component
     juce::String given;
 };
 
-LayerPanel::LayerPanel() = default;
+LayerPanel::LayerPanel()
+{
+    addChildComponent (nextButton);
+    nextButton.setWantsKeyboardFocus (false);
+    nextButton.onClick = [this]
+    {
+        if (next) soundMenu (*next, [this] (flow::LayerSound s) { if (onNextSound) onNextSound (std::move (s)); })
+                      .showMenuAsync (juce::PopupMenu::Options().withTargetComponent (nextButton));
+    };
+}
+
 LayerPanel::~LayerPanel() = default;
 
 juce::Colour LayerPanel::colourOf (std::size_t layer)
@@ -96,8 +106,12 @@ juce::Colour LayerPanel::colourOf (std::size_t layer)
     return colours[layer % std::size (colours)];
 }
 
-void LayerPanel::show (const flow::Parts& p, std::size_t selected)
+void LayerPanel::show (const flow::Parts& p, std::size_t selected, std::optional<flow::LayerSound> n)
 {
+    next = std::move (n);
+    nextButton.setVisible (next.has_value());
+    if (next && nameOf) nextButton.setButtonText ("+ " + nameOf (*next));
+    nextButton.setTooltip (tr ("What the next layer sounds like"));
     parts = p;
     part = std::min (selected, parts.size() - 1);
     const auto count = parts[part].layers.size() + 1;
@@ -120,22 +134,33 @@ void LayerPanel::show (const flow::Parts& p, std::size_t selected)
 void LayerPanel::resized()
 {
     auto area = getLocalBounds();
-    const auto height = rows.empty() ? 28 : juce::jlimit (16, 28, getHeight() / static_cast<int> (rows.size()));
+    const auto count = static_cast<int> (rows.size()) + (next ? 1 : 0);
+    const auto height = juce::jlimit (16, 28, getHeight() / std::max (1, count));
     for (auto& row : rows) row->setBounds (area.removeFromTop (height));
+    nextButton.setBounds (area.removeFromTop (height).withTrimmedLeft (10).reduced (0, 2));
 }
 
 void LayerPanel::edit (std::size_t row, const std::function<void (flow::Mix&)>& change)
 {
-    auto next = parts;
-    change (row == 0 ? next[part].mix : next[part].layers[row - 1].mix);
-    if (onEdit) onEdit (std::move (next));
+    auto changed = parts;
+    change (row == 0 ? changed[part].mix : changed[part].layers[row - 1].mix);
+    if (onEdit) onEdit (std::move (changed));
+}
+
+juce::PopupMenu LayerPanel::soundMenu (const flow::LayerSound& current, std::function<void (flow::LayerSound)> choose) const
+{
+    juce::PopupMenu menu;
+    if (sounds)
+        for (const auto& [id, name] : sounds())
+            menu.addItem (name, true, id == juce::String (current.id), [id = id.toStdString(), choose] { choose ({ id, {} }); });
+    return menu;
 }
 
 void LayerPanel::rename (std::size_t row, const juce::String& text)
 {
-    auto next = parts;
-    (row == 0 ? next[part].layerName : next[part].layers[row - 1].name) = text.toStdString();
-    if (onEdit) onEdit (std::move (next));
+    auto changed = parts;
+    (row == 0 ? changed[part].layerName : changed[part].layers[row - 1].name) = text.toStdString();
+    if (onEdit) onEdit (std::move (changed));
 }
 
 void LayerPanel::showMenu (std::size_t row)
@@ -145,13 +170,31 @@ void LayerPanel::showMenu (std::size_t row)
     {
         if (safe != nullptr && row < safe->rows.size()) safe->rows[row]->beginRename();
     });
+
+    if (row > 0)
+    {
+        const auto layer = row - 1;
+        menu.addSubMenu (tr ("Sound"), soundMenu (parts[part].layers[layer].sound, [safe = juce::Component::SafePointer (this), layer] (flow::LayerSound sound)
+        {
+            if (safe == nullptr || layer >= safe->parts[safe->part].layers.size()) return;
+            auto changed = safe->parts;
+            changed[safe->part].layers[layer].sound = std::move (sound);
+            if (safe->onEdit) safe->onEdit (std::move (changed));
+        }));
+        menu.addItem (tr ("Edit sound"), canEditSound && canEditSound (layer), false, [safe = juce::Component::SafePointer (this), layer]
+        {
+            if (safe != nullptr && safe->onEditSound) safe->onEditSound (layer);
+        });
+        menu.addSeparator();
+    }
+
     if (row > 0) menu.addItem (tr ("Remove this layer"), [safe = juce::Component::SafePointer (this), row]
     {
         if (safe == nullptr || row > safe->parts[safe->part].layers.size()) return;
-        auto next = safe->parts;
-        auto& layers = next[safe->part].layers;
+        auto changed = safe->parts;
+        auto& layers = changed[safe->part].layers;
         layers.erase (layers.begin() + static_cast<std::ptrdiff_t> (row - 1));
-        if (safe->onEdit) safe->onEdit (std::move (next));
+        if (safe->onEdit) safe->onEdit (std::move (changed));
     });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (rows[row].get()));
 }

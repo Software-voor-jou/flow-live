@@ -51,7 +51,8 @@ Keyboard shortcuts: space, return, P, L, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. 
 3. On the left of the notes, every layer has mute (**M**), solo (**S**) and volume. Click the name of a layer to rename or remove it; undo brings it back.
 
 The first layer sets the tempo; the others follow it. Your first take is never changed. The loop is as long as you played; right-click the part for another number of bars.
-All layers share one instrument for now, so the volume changes how hard its notes are struck.
+Every layer has an instrument of its own, so the same key in two layers does not cut the other off. At first that is a copy of layer 1. Click the name of a layer to choose another sound or to edit it. With the loop on, the button with **+** below the layers sets the sound of the next one, and the keyboard already sounds that way.
+Up to eight layer instruments are loaded at a time; layers beyond that sound like layer 1. The volume of a layer changes how hard its notes are struck.
 
 ## Sound and click
 

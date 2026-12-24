@@ -130,6 +130,7 @@ private:
     bool loopOn = false;
     flow::Loop layerLoop;                   ///< The loop that is being played over.
     std::size_t layerPart = 0;
+    flow::LayerSound nextSound;             ///< Of the layer that is recorded next.
     std::optional<flow::Layer> layerSoFar;  ///< Already repeated while it is being recorded.
     flow::PerformanceTime layerEnd;
     int partButtonLit = 0;                  ///< Ticks that the button still shows a press of the pad.

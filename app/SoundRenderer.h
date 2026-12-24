@@ -22,10 +22,17 @@ public:
     double rate() const { return sampleRate; }
     int maxBlock() const { return blockSize; }
 
+    /** Slot 0 is what layer 1 sounds like, the others are for layers. A slot that is still empty sounds like slot 0. */
+    static constexpr std::size_t numSlots = 9;
+
     /** An instrument replaces the piano and the other way round; neither is silence. */
-    void setInstrument (std::unique_ptr<juce::AudioProcessor>);
-    void setPiano (std::unique_ptr<juce::Synthesiser>);
-    juce::AudioProcessor* currentInstrument() const { return instrument.get(); }
+    void setInstrument (std::unique_ptr<juce::AudioProcessor>, std::size_t slot = 0);
+    void setPiano (std::unique_ptr<juce::Synthesiser>, std::size_t slot = 0);
+    void clear (std::size_t slot);
+    juce::AudioProcessor* currentInstrument (std::size_t slot = 0) const { return slots[slot].instrument.get(); }
+
+    /** Where the keyboard sounds from now on. Keys that are down stay where they are. */
+    void setLiveSlot (std::size_t slot) { liveSlot = slot; }
 
     /** Sounds a message from the keyboard. Never call it for the part pad. */
     void play (const juce::MidiMessage&);
@@ -65,25 +72,40 @@ private:
     void renderSound (int numSamples);
     void startClick (int offset, bool accent);
     void renderClick (float* const* out, int numOut, int numSamples);
-    void releaseNotes();
+    void fill (std::size_t slot, std::unique_ptr<juce::AudioProcessor>, std::unique_ptr<juce::Synthesiser>, bool filled);
+    void releaseNotes (std::size_t slot);
+    void collectKeyboard (int numSamples);
 
     // Shared with the audio thread. The message thread only holds this lock to exchange pointers.
     juce::SpinLock exchange;
-    std::unique_ptr<juce::AudioProcessor> instrument;
-    std::unique_ptr<juce::Synthesiser> piano;
+    struct Slot
+    {
+        std::unique_ptr<juce::AudioProcessor> instrument;
+        std::unique_ptr<juce::Synthesiser> piano;
+        bool filled = false;
+
+        // Audio thread only.
+        juce::MidiBuffer messages;
+        std::array<std::array<bool, 128>, 16> sounding {};  ///< Of the playback for this slot, wherever it sounds.
+        std::size_t target = 0;                             ///< Where it sounds: here, or in slot 0 while this one is empty.
+    };
+    std::array<Slot, numSlots> slots;
     std::unique_ptr<flow::Playback> score;
     flow::LiveClick liveClick;
     std::int64_t playNs = 0, passes = 0;
     bool shouldRelease = false;
 
+    std::atomic<std::size_t> liveSlot { 0 };
     std::atomic<bool> ready { false }, playing { false };
     std::atomic<std::int64_t> positionNs { 0 }, beganNs { 0 };
 
     // Audio thread only.
     juce::MidiMessageCollector keyboard;
-    juce::MidiBuffer messages;
-    juce::AudioBuffer<float> buffer;
-    std::array<std::array<bool, 128>, 16> sounding {};
+    juce::MidiBuffer played;
+    juce::AudioBuffer<float> buffer, mix;
+    std::array<std::array<std::size_t, 128>, 16> keyIn {};  ///< The slot in which a key went down.
+    std::array<bool, 16> pedalDown {};
+    std::size_t keyboardIn = 0;
     double sampleRate = 44100.0;
     int blockSize = 512;
     struct Tick { int wait = 0, left = 0; double phase = 0.0, step = 0.0; float level = 0.0f, fade = 0.0f; } tick;

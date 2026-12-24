@@ -159,8 +159,12 @@ namespace
 
     Layer readLayer (const var& v)
     {
+        // The sound came later in schema 4. Without it, a layer sounds like layer 1.
+        const auto optional = [&] (const char* name) { return v.hasProperty (name) ? text (v[name]) : std::string(); };
+
         return { text (member (v, "name")), std::make_shared<const std::vector<MidiEvent>> (readEvents (member (v, "events"))),
-                 time (member (v, "loopStartNs")), integer (member (v, "loopNs"), 1, maxTimeNs), readMix (v) };
+                 time (member (v, "loopStartNs")), integer (member (v, "loopNs"), 1, maxTimeNs), readMix (v),
+                 { optional ("soundId"), optional ("soundState") } };
     }
 
     Project parse (const juce::String& json)
@@ -225,7 +229,7 @@ namespace
     var toVar (const Layer& l)
     {
         return object ({ { "name", string (l.name) }, { "loopStartNs", number (l.loopStart.ns) }, { "loopNs", number (l.loopNs) },
-                         { "muted", l.mix.muted }, { "solo", l.mix.solo }, { "volume", l.mix.volume }, { "events", toVar (*l.events) } });
+                         { "muted", l.mix.muted }, { "solo", l.mix.solo }, { "volume", l.mix.volume }, { "soundId", string (l.sound.id) }, { "soundState", string (l.sound.state) }, { "events", toVar (*l.events) } });
     }
 
     var toVar (const Part& part)

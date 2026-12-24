@@ -65,13 +65,19 @@ namespace
     std::vector<double> strikes (const Playback& p, int pitch)
     {
         std::vector<double> t;
-        for (const auto& e : p.events) if (e.isNoteOn() && e.bytes[1] == pitch) t.push_back (e.time.seconds());
+        const auto add = [&] (const std::vector<MidiEvent>& events) { for (const auto& e : events) if (e.isNoteOn() && e.bytes[1] == pitch) t.push_back (e.time.seconds()); };
+        add (p.events);
+        for (const auto& v : p.voices) add (v.events);
+        std::sort (t.begin(), t.end());
         return t;
     }
 
     /** Whatever the loop does, a key never goes down twice, and after a pass exactly as many are down as at its start. */
     bool isPlayable (const Playback& p)
     {
+        for (const auto& v : p.voices)
+            if (! isPlayable ({ v.events, {}, p.start, p.end, p.loops })) return false;
+
         std::set<std::pair<int, int>> down;
         for (int pass = 0; pass < 3; ++pass)
         {
@@ -207,8 +213,10 @@ TEST ("loop: mute, solo and volume do what they say")
     part.layers[0].mix.volume = 0.0;    CHECK (heard() == "--+");
 
     part.layers[0].mix.volume = 0.5;
-    for (const auto& e : playbackOfLoop (song.take, song.parts, 0, loop).events)
-        if (e.isNoteOn()) CHECK (e.bytes[2] == (e.bytes[1] == 80 ? 50 : 100));
+    const auto quiet = playbackOfLoop (song.take, song.parts, 0, loop);
+    CHECK (quiet.voices.size() == 2);
+    for (const auto& e : quiet.voices[0].events) if (e.isNoteOn()) CHECK (e.bytes[2] == 50);
+    for (const auto& e : quiet.voices[1].events) if (e.isNoteOn()) CHECK (e.bytes[2] == 100);
 }
 
 TEST ("loop: notes ring over the end, and the same key in two layers never sticks")
@@ -219,8 +227,8 @@ TEST ("loop: notes ring over the end, and the same key in two layers never stick
     song.parts[0].layers.push_back (layerOn (loop, map, { 15.0 }, 80, 2.0));
     auto p = playbackOfLoop (song.take, song.parts, 0, loop);
     CHECK (isPlayable (p));
-    const auto off = std::find_if (p.events.begin(), p.events.end(), [] (const auto& e) { return e.isNoteOff() && e.bytes[1] == 80; });
-    CHECK (off != p.events.end() && std::abs (map.beatAt (off->time).beats - 1.0) < 0.02);
+    const auto off = std::find_if (p.voices[0].events.begin(), p.voices[0].events.end(), [] (const auto& e) { return e.isNoteOff() && e.bytes[1] == 80; });
+    CHECK (off != p.voices[0].events.end() && std::abs (map.beatAt (off->time).beats - 1.0) < 0.02);
 
     // Longer than the loop itself, and on top of a key of the take.
     song.parts[0].layers.push_back (layerOn (loop, map, { 3.0 }, 81, 40.0));
@@ -329,4 +337,34 @@ TEST ("layers: a new layer is audible, also when another one is soloed")
     song.parts = withLayer (song.parts, 0, layerOn (loop, map, { 2.0 }, 81));
     const auto p = playbackOfLoop (song.take, song.parts, 0, loop);
     CHECK (! strikes (p, 60).empty() && strikes (p, 80).empty() && ! strikes (p, 81).empty());
+}
+
+TEST ("layers: each has an instrument of its own, so the same key never cuts another layer off")
+{
+    Song song;
+    const auto map = song.parts[0].interpretation.tempoMap;
+    const auto loop = *loopOf (song.notes(), song.parts, 0);
+
+    // Key 60 is also struck on every beat of the take.
+    for (int i = 0; i < 4; ++i) song.parts = withLayer (song.parts, 0, layerOn (loop, map, { 0.5 }, 60, 6.0));
+    song.parts[0].layers[1].sound = { "bass", {} };
+    song.parts[0].layers[3].sound = { "bass", {} };
+
+    const auto p = playbackOfLoop (song.take, song.parts, 0, loop);
+    CHECK (p.voices.size() == 4);
+    for (const auto& v : p.voices)
+    {
+        CHECK (v.events.size() == 2 && v.events[0].isNoteOn());
+        CHECK (std::abs (map.beatAt (v.events[1].time).beats - map.beatAt (v.events[0].time).beats - 6.0) < 0.05);
+    }
+    CHECK (p.voices[0].copy == 1 && p.voices[2].copy == 2 && p.voices[1].sound.id == "bass" && p.voices[3].copy == 2);
+    CHECK (nextVoice (song.parts[0], {}).copy == 3 && nextVoice (song.parts[0], { "organ", {} }).copy == 1);
+
+    // Muting changes nothing about who plays what; other parts use the same instruments.
+    song.parts[0].layers[0].mix.muted = true;
+    CHECK (voiceFor (song.parts[0], 2).copy == 2);
+    const auto second = *loopOf (song.notes(), song.parts, 1);
+    song.parts = withLayer (song.parts, 1, layerOn (second, song.parts[1].interpretation.tempoMap, { 1.0 }, 70));
+    song.parts[0].layers[0].mix.muted = false;
+    CHECK (playbackOfTake (song.take, song.parts).voices.size() == 4);
 }

@@ -87,6 +87,41 @@ MainComponent::MainComponent()
     playButton.onClick = [this] { togglePlayback(); };
     loopButton.onClick = [this] { toggleLoop(); };
     rewindButton.onClick = [this] { rewind(); };
+    layerPanel.sounds = [this]
+    {
+        std::vector<std::pair<juce::String, juce::String>> all { { {}, tr ("Same as layer 1") } };
+        for (const auto& s : audio.sounds()) all.emplace_back (s.id, s.name);
+        return all;
+    };
+    layerPanel.nameOf = [this] (const LayerSound& s) { return audio.nameOf (s); };
+    layerPanel.onNextSound = [this] (LayerSound s) { nextSound = std::move (s); refresh(); };
+    layerPanel.canEditSound = [this] (std::size_t layer)
+    {
+        const auto& part = project.parts()[std::min (timeline.selectedPart(), project.parts().size() - 1)];
+        return layer < part.layers.size() && audio.hasEditor (voiceFor (part, layer));
+    };
+    layerPanel.onEditSound = [this] (std::size_t layer)
+    {
+        const auto index = std::min (timeline.selectedPart(), project.parts().size() - 1);
+        const auto& part = project.parts()[index];
+        if (layer >= part.layers.size()) return;
+
+        // The layers may have changed while the window was open, so this one is looked up by its recording.
+        audio.showEditor (voiceFor (part, layer), [this, events = part.layers[layer].events] (LayerSound sound)
+        {
+            auto parts = project.parts();
+            for (auto& p : parts)
+                for (auto& l : p.layers)
+                    if (l.events == events) l.sound = sound;
+
+            // Also while a layer is being recorded: that is added to whatever the parts are by then.
+            if (parts == project.parts()) return;
+            project.edit (std::move (parts));
+            hasUnsavedChanges = true;
+            refresh();
+        });
+    };
+    audio.onLayerProblem = [this] (const juce::String& problem) { showError (tr ("Sound"), problem); };
     layerPanel.onEdit = [this] (Parts parts) { applyEdit (std::move (parts), false); };
     soundButton.onClick = [this] { openSoundPanel(); };
     clickButton.setClickingTogglesState (true);
@@ -438,6 +473,7 @@ void MainComponent::followLayer()
     auto ended = makeLayerSoFar (take, began, layerLoop);
     if (! ended || (layerSoFar && ended->events->size() == layerSoFar->events->size())) return;
     layerSoFar = std::move (ended);
+    layerSoFar->sound = nextSound;
     audio.extend (playbackOfLoop (project.events(), withLayer (project.parts(), layerPart, *layerSoFar), layerPart, layerLoop));
 }
 
@@ -453,6 +489,7 @@ void MainComponent::finishLayer()
     layerSoFar.reset();
     if (! layer) return refresh();
 
+    layer->sound = std::exchange (nextSound, {});
     auto parts = withLayer (project.parts(), layerPart, std::move (*layer));
     if (audio.isPlaying()) audio.extend (playbackOfLoop (project.events(), parts, layerPart, layerLoop));
     applyEdit (std::move (parts), false);
@@ -628,6 +665,7 @@ void MainComponent::startAnalysis()
 //==============================================================================
 void MainComponent::leaveProject (std::function<void()> next)
 {
+    audio.commitEditor();
     if (transport != Transport::stopped)
         return showError (tr ("Recording in progress"), tr ("Stop the recording first."));
 
@@ -705,6 +743,7 @@ void MainComponent::openFile (const juce::File& file)
 
 void MainComponent::saveProject (std::function<void()> afterwards)
 {
+    audio.commitEditor();
     if (transport != Transport::stopped)
         return;
 
@@ -833,14 +872,20 @@ void MainComponent::refresh()
     // Corrections are audible at once.
     if (audio.isPlaying() && ! project.events().empty())
         audio.change (currentPlayback());
+    else
+        audio.prepareFor (transport == Transport::stopped ? currentPlayback() : Playback {});
 
+    // With a loop on, the keyboard already sounds like the layer you are going to record.
     const auto isLooping = currentLoop().has_value();
+    const auto& loopedPart = project.parts()[isLayering() ? layerPart : std::min (timeline.selectedPart(), project.parts().size() - 1)];
+    audio.playLive (isLooping ? std::optional (nextVoice (loopedPart, nextSound)) : std::nullopt);
+
     timeline.setLoop (currentLoop());
     timeline.setInterceptsMouseClicks (! isLayering(), true);
     loopButton.setToggleState (loopOn, juce::dontSendNotification);
     layerPanel.setVisible (transport != Transport::recording && transport != Transport::finishing && ! project.events().empty());
     layerPanel.setEnabled (transport == Transport::stopped);
-    layerPanel.show (project.parts(), timeline.selectedPart());
+    layerPanel.show (project.parts(), timeline.selectedPart(), isLooping ? std::optional (nextSound) : std::nullopt);
 
     showPadButton();
     showPedal();

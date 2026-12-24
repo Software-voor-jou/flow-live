@@ -36,13 +36,32 @@ void releaseAll (std::vector<MidiEvent>&, PerformanceTime);
 /** With the layer added to a part. When others are soloed, so is this one: what you play stays audible. */
 Parts withLayer (Parts, std::size_t index, Layer);
 
+/** One instrument for layers. Every layer of a part has its own, so that layers never cut off each
+    other's notes. Layers of different parts share them, because parts do not sound together. */
+struct Voice
+{
+    LayerSound sound;
+    int copy = 1;                           ///< The first, second... with this same sound.
+    std::vector<MidiEvent> events = {};
+    std::size_t slot = 0;                   ///< Filled in by whoever has the instruments; 0 is that of layer 1.
+
+    bool operator== (const Voice&) const = default;
+};
+
+/** The instrument for a layer, without its events. */
+Voice voiceFor (const Part&, std::size_t layer);
+
+/** The instrument for a layer that is still to be recorded. */
+Voice nextVoice (const Part&, const LayerSound&);
+
 /** Everything to be heard, ready for the audio thread. */
 struct Playback
 {
-    std::vector<MidiEvent> events;
+    std::vector<MidiEvent> events;          ///< Of the take: layer 1.
     std::vector<Click> clicks;
     PerformanceTime start, end;
     bool loops = false;
+    std::vector<Voice> voices = {};         ///< Of the other layers.
 };
 
 /** The whole take, with the layers of each part where they belong. Without layers, and with

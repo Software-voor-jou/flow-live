@@ -49,6 +49,8 @@ De opname is laag 1 van elke fase. Een `Layer` is wat je over de loop van een fa
 - Tijdens het opnemen herhaalt de loop al wat klaar is: `makeLayerSoFar` laat noten weg die nog worden vastgehouden, en `extend` voegt de rest toe zonder klinkende noten af te breken.
 - `SoundRenderer::loopBeganNs` geeft het begin van ronde 0 op de klok van het keyboard. Daarmee krijgt elke gespeelde noot haar plaats in de loop.
 
+Elke laag heeft een eigen instrument. `voiceFor` bepaalt welk: het geluid van de laag, en het hoeveelste exemplaar daarvan in deze fase. Fasen klinken niet tegelijk en delen daarom instrumenten. `AudioEngine::assign` laadt wat nodig is in een van acht plekken van `SoundRenderer`. Zolang een plek leeg is, klinkt de laag door het instrument van laag 1. Noten die dan al klinken, eindigen waar ze begonnen. Een toets van het keyboard gaat ook altijd omhoog in het instrument waarin hij omlaag ging.
+
 **Afwijking van de guardrails:** de audio-thread gebruikt nog een korte spinlock om van muziek of instrument te wisselen, en JUCE's `MidiMessageCollector` met een lock voor de noten van het keyboard. Beide worden alleen heel kort vastgehouden. In projectfase 3 worden ze vervangen door wachtrijen zonder lock.
 
 ## Beslissingen

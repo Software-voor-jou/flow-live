@@ -199,3 +199,7 @@ countries: nl be
 "Loop of %1 bars. Record with space to add a layer." = "Loop van %1 maten. Neem met spatie een laag op."
 "Repeat the selected part, to play layers over it (L)" = "Herhaal de gekozen fase, om er lagen overheen te spelen (L)"
 "Back to the beginning (return)" = "Terug naar het begin (return)"
+"Same as layer 1" = "Zelfde als laag 1"
+"What the next layer sounds like" = "Hoe de volgende laag klinkt"
+"The sound of a layer could not be loaded, so it sounds like layer 1:" = "Het geluid van een laag kon niet worden geladen, dus hij klinkt als laag 1:"
+"It closed FlowLive the last time. Choose it under Sound to try again." = "Hij sloot FlowLive de vorige keer af. Kies hem onder Geluid om het opnieuw te proberen."

@@ -25,7 +25,7 @@ Per fase:
 | `loopBars` | Gekozen aantal maten van de loop; `0` volgt wat er gespeeld is. |
 | `layers` | Laag 2 en hoger, met de velden hieronder. |
 
-Per laag: `name`, `muted`, `solo`, `volume`, `loopStartNs` en `loopNs` (de loop tijdens het opnemen) en `events`. De events staan er zoals gespeeld, door alle rondes heen: ronde n begon op `loopStartNs + n × loopNs`.
+Per laag: `name`, `muted`, `solo`, `volume`, `loopStartNs` en `loopNs` (de loop tijdens het opnemen) `soundId`, `soundState` (het instrument en zijn instellingen in base64; beide leeg is zelfde als laag 1, en ze mogen ontbreken in oudere bestanden van versie 4) en `events`. De events staan er zoals gespeeld, door alle rondes heen: ronde n begon op `loopStartNs + n × loopNs`.
 
 Een bestand wordt eerst volledig gecontroleerd; pas daarna vervangt het het open project. Opslaan gaat via een tijdelijk bestand.
 Wijzigt het schema, dan hoort daar een hoger versienummer, een migratie en een test met een oud bestand bij.

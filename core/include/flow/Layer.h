@@ -17,6 +17,15 @@ struct Mix
     bool operator== (const Mix&) const = default;
 };
 
+/** What a layer sounds like. The core only passes it on. */
+struct LayerSound
+{
+    std::string id;                         ///< Empty: the same as layer 1.
+    std::string state;                      ///< Settings of the instrument in base64; empty for its usual ones.
+
+    bool operator== (const LayerSound&) const = default;
+};
+
 /** Something played on top of a part while that part was looping. It never influences the tempo.
 
     The events are kept exactly as played, through all passes of the loop. `notesOf` folds them
@@ -28,6 +37,7 @@ struct Layer
     PerformanceTime loopStart;              ///< The loop during recording. Pass n began at loopStart + n * loopNs.
     std::int64_t loopNs = 0;
     Mix mix;
+    LayerSound sound = {};
 
     bool operator== (const Layer&) const;
 };

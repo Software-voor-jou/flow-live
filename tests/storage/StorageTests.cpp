@@ -104,7 +104,7 @@ TEST ("storage: parts survive, and schema 2 opens as one part")
 TEST ("storage: layers survive, and files from before them still open")
 {
     auto parts = example().parts();
-    Layer layer { "Bas \"é\"", std::make_shared<const std::vector<MidiEvent>> (example().events()), PerformanceTime::fromSeconds (1.25), 8'000'000'000, { true, false, 0.35 } };
+    Layer layer { "Bas \"é\"", std::make_shared<const std::vector<MidiEvent>> (example().events()), PerformanceTime::fromSeconds (1.25), 8'000'000'000, { true, false, 0.35 }, { "AudioUnit:Synths/aumu,Pt7q,Mdrt", "AAEC/+==" } };
     parts[0].layers = { layer, layer };
     parts[0].layers[1].mix.solo = true;
     parts[0].mix = { false, true, 0.8 };
@@ -130,7 +130,8 @@ TEST ("storage: layers survive, and files from before them still open")
     }
     CHECK (isSame());
 
-    // The first files of schema 4 had no name for layer 1.
+    // The first files of schema 4 had no name for layer 1 and no sounds.
+    CHECK (storage::fromJson (json.replace ("\"soundId\"", "\"other\"").replace ("\"soundState\"", "\"others\""), opened).wasOk() && opened.parts()[0].layers[0].sound == LayerSound {});
     CHECK (storage::fromJson (json.replace ("\"layerName\"", "\"other\""), opened).wasOk() && opened.parts()[0].layerName.empty());
 
     // The recordings in tests/data are of schema 3.

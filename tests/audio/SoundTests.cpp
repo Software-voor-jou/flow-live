@@ -386,8 +386,12 @@ TEST ("sound: playing, seeking and changing sounds while audio runs is safe")
     {
         if (i % 3 == 0) r.setInstrument (std::make_unique<Probe> (log[(i / 3) % 2]));
         if (i % 3 == 1) r.setPiano (makePiano());
+        if (i % 5 == 0) r.setPiano (makePiano(), 1 + static_cast<std::size_t> (i) % 4);
+        if (i % 7 == 0) r.clear (1 + static_cast<std::size_t> (i) % 4);
+        r.setLiveSlot (static_cast<std::size_t> (i) % 5);
         auto p = once ({ event (0.0, 0x90, 60, 90), event (0.05, 0x80, 60, 0) }, { { at (0.01), true } });
         p.loops = i % 2 == 0;
+        p.voices.push_back ({ {}, 1, p.events, static_cast<std::size_t> (i) % 5 });
         r.start (p, at (0.0));
         p.clicks.clear();
         r.change (p);
@@ -518,4 +522,68 @@ TEST ("sound: a layer repeats while it is still being recorded, without disturbi
     CHECK_MSG (strikes (70) == 1, strikes (70));
     render (r, 1.0, 2, clock + 1'850'000'000);
     CHECK (strikes (70) == 2 && strikes (72) == 0 && log.down.contains (72));
+}
+
+TEST ("sound: layers have their own instrument, and use that of layer 1 until it is there")
+{
+    Log main, second;
+    SoundRenderer r;
+    r.prepare (48000.0, 128);
+    r.setInstrument (std::make_unique<Probe> (main));
+
+    // The same key in both: down in layer 2 while it goes up in the take.
+    Playback p { { event (0.0, 0x90, 60, 90), event (0.4, 0x80, 60, 0) }, {}, at (0.0), at (1.0), true };
+    p.voices.push_back ({ {}, 1, { event (0.2, 0x90, 60, 90), event (0.8, 0x80, 60, 0) }, 3 });
+    r.start (p, at (0.0));
+    render (r, 0.3);
+    CHECK (main.heard.size() >= 3 && second.heard.empty());
+
+    // It arrives in the middle of a note: that one ends where it was playing.
+    r.setInstrument (std::make_unique<Probe> (second), 3);
+    render (r, 0.3);
+    CHECK (main.down.empty() && second.down.empty());
+    render (r, 0.65);                                                       // 1.25 s: 0.25 s into the second pass
+    CHECK (main.down.contains (60) && second.down.contains (60));
+    render (r, 0.25);                                                       // the take lets go, the layer goes on
+    CHECK (main.down.empty() && second.down.contains (60));
+
+    // Both are in the mix, and stopping silences both.
+    CHECK (render (r, 0.05).getMagnitude (0, 2400) > 0.05f);
+    r.stop();
+    CHECK (render (r, 0.05).getMagnitude (0, 1000, 1400) == 0.0f);
+    CHECK (second.down.empty());
+    r.clear (3);
+    CHECK (second.alive == 0);
+}
+
+TEST ("sound: moving the keyboard to another layer keeps held keys and the pedal right")
+{
+    Log main, second;
+    SoundRenderer r;
+    r.prepare (48000.0, 128);
+    r.setInstrument (std::make_unique<Probe> (main));
+    r.setInstrument (std::make_unique<Probe> (second), 1);
+
+    r.play (now (juce::MidiMessage::controllerEvent (1, 64, 127)));
+    r.play (now (juce::MidiMessage::noteOn (1, 60, 0.8f)));
+    render (r, 0.02);
+    r.setLiveSlot (1);
+    r.play (now (juce::MidiMessage::noteOn (1, 64, 0.8f)));
+    render (r, 0.02);
+    CHECK (main.down == (std::set<int> { 60 }) && second.down == (std::set<int> { 64 }));
+    CHECK (main.heard.back().message.isSustainPedalOff() && second.heard.front().message.isSustainPedalOn());
+
+    r.play (now (juce::MidiMessage::noteOff (1, 60)));
+    r.play (now (juce::MidiMessage::noteOff (1, 64)));
+    render (r, 0.02);
+    CHECK (main.down.empty() && second.down.empty());
+
+    // The instrument goes away while a key is down: later keys sound like layer 1.
+    r.play (now (juce::MidiMessage::noteOn (1, 65, 0.8f)));
+    render (r, 0.02);
+    r.clear (1);
+    r.play (now (juce::MidiMessage::noteOff (1, 65)));
+    r.play (now (juce::MidiMessage::noteOn (1, 67, 0.8f)));
+    render (r, 0.02);
+    CHECK (main.down == (std::set<int> { 67 }));
 }
