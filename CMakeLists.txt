@@ -91,6 +91,18 @@ if(FLOW_BUILD_APP)
     target_compile_definitions(flow_storage_tests PRIVATE FLOW_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME storage COMMAND flow_storage_tests)
 
+    # The sound itself, without an audio device, plug-ins or settings.
+    juce_add_console_app(flow_audio_tests)
+    target_sources(flow_audio_tests PRIVATE tests/main.cpp tests/audio/SoundTests.cpp
+        app/MidiGate.cpp app/Piano.cpp app/SoundRenderer.cpp storage/ProjectFile.cpp)
+    target_include_directories(flow_audio_tests PRIVATE app storage)
+    target_compile_definitions(flow_audio_tests PRIVATE ${flow_juce_definitions} FLOW_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(flow_audio_tests PRIVATE flow_core juce::juce_audio_devices juce::juce_audio_processors)
+    if(APPLE)
+        target_link_libraries(flow_audio_tests PRIVATE "-framework CoreAudioKit")
+    endif()
+    add_test(NAME audio COMMAND flow_audio_tests)
+
     juce_add_binary_data(flowlive_assets SOURCES
         assets/logo-mark.svg
         assets/nl.txt
@@ -120,12 +132,14 @@ if(FLOW_BUILD_APP)
         app/LiveReadout.cpp
         app/Main.cpp
         app/MainComponent.cpp
+        app/MidiGate.cpp
         app/MidiInputController.cpp
         app/MidiMonitor.cpp
         app/PadSetup.cpp
         app/Piano.cpp
         app/Settings.cpp
         app/SoundPanel.cpp
+        app/SoundRenderer.cpp
         app/Theme.cpp
         app/TimelineView.cpp
         storage/ProjectFile.cpp)
@@ -134,7 +148,7 @@ if(FLOW_BUILD_APP)
         target_link_libraries(FlowLive PRIVATE "-framework Cocoa" "-framework CoreAudioKit")
     endif()
     # Only our own files: JUCE modules are compiled into this target as well.
-    set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
+    set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiGate.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/SoundRenderer.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
         PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
     target_include_directories(FlowLive PRIVATE storage)
     target_compile_definitions(FlowLive PRIVATE ${flow_juce_definitions}

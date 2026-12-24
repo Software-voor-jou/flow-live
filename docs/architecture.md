@@ -29,13 +29,13 @@ Binnen een fase is het begintempo het raster. De speler ademt daaromheen; halfti
 
 Een `Project` is één opname, verdeeld in `Part`s (in de app: fasen). Elke fase heeft een eigen `Interpretation`, dus een eigen tempo, maatsoort en maattelling. De opname zelf wordt niet geknipt; daardoor kun je een grens later nog verschuiven of weghalen. `analyseParts` analyseert elke fase apart, en maat 1 ligt op het begin van de fase.
 
-Tijdens het spelen loopt één `LiveTracker` door; `LiveParts` begint alleen de maattelling opnieuw. `PadTrigger` herkent het gekozen pad. Dat mag ook een gewone toets zijn, na een extra bevestiging. **Vaste regel:** alles wat dit pad of deze toets stuurt, wordt direct bij binnenkomst in `MidiInputController` tegengehouden. Het komt dus niet in de opname, niet in de analyse en later ook niet in de audio-engine of MIDI-uitgang.
+Tijdens het spelen loopt één `LiveTracker` door; `LiveParts` begint alleen de maattelling opnieuw. `PadTrigger` herkent het gekozen pad. Dat mag ook een gewone toets zijn, na een extra bevestiging. **Vaste regel:** alles wat dit pad of deze toets stuurt, wordt direct bij binnenkomst in `MidiGate` tegengehouden. Het komt dus niet in de opname, niet in de analyse en later ook niet in de audio-engine of MIDI-uitgang.
 
 ## Geluid en klik
 
-`AudioEngine` speelt één instrument (een AudioUnit of de ingebouwde piano) en een klik. Dit is een klein, vervroegd deel van projectfase 3 en 4, om het tempo te kunnen beoordelen; mixer, opname van audio en meerdere instrumenten horen daar nog steeds.
+`SoundRenderer` maakt het geluid: één instrument (een AudioUnit of de ingebouwde piano) en een klik. Hij kent geen geluidskaart, instellingen of bestanden, zodat `flow_audio_tests` elke sample kan controleren. `AudioEngine` kiest het instrument en de uitgang. Dit is een klein, vervroegd deel van projectfase 3 en 4, om het tempo te kunnen beoordelen; mixer, opname van audio en meerdere instrumenten horen daar nog steeds.
 
-- Live noten komen uit `MidiInputController`, ná het tegenhouden van het pad. De padtoets klinkt dus nooit.
+- Live noten komen uit `MidiGate`, ná het tegenhouden van het pad. De padtoets klinkt dus nooit; een test bewaakt dat.
 - `clicksFor` maakt de kliks van een opname uit de tempo-map van elke fase. `LiveClick` plant alleen de eerstvolgende tel, op dezelfde klok als de MIDI-tijden.
 - Een AudioUnit draait in hetzelfde proces. Crasht hij tijdens het laden, dan start FlowLive de volgende keer met de ingebouwde piano.
 

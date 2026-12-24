@@ -11,10 +11,7 @@ namespace
     const char* const builtInPiano = "piano";
     const char* const instrumentPrefix = "AudioUnit:Synths/";
     const char* const macPiano = "aumu,dls ,appl";              // the General MIDI synth of macOS, which starts as a piano
-    constexpr std::int64_t tailNs = 2'000'000'000;
     constexpr int liveBuffer = 128;
-
-    std::int64_t samplesToNs (double samples, double rate) { return static_cast<std::int64_t> (samples * 1.0e9 / rate); }
 
     class EditorWindow final : public juce::DocumentWindow
     {
@@ -43,12 +40,11 @@ namespace
 AudioEngine::AudioEngine()
 {
     juce::addDefaultFormatsToManager (formats);
-    keyboard.reset (sampleRate);
-    messages.ensureSize (8192);
+    renderer.onEnd = [this] { triggerAsyncUpdate(); };
 
-    if (const auto s = settings::get ("clickOn"); s.isNotEmpty()) clickOn = s == "1";
-    if (const auto s = settings::get ("clickLevel"); s.isNotEmpty()) clickGain = s.getFloatValue();
-    if (const auto s = settings::get ("soundLevel"); s.isNotEmpty()) soundGain = s.getFloatValue();
+    if (const auto s = settings::get ("clickOn"); s.isNotEmpty()) renderer.clickOn = s == "1";
+    if (const auto s = settings::get ("clickLevel"); s.isNotEmpty()) renderer.clickGain = s.getFloatValue();
+    if (const auto s = settings::get ("soundLevel"); s.isNotEmpty()) renderer.soundGain = s.getFloatValue();
 
     // A small buffer, because this is played live. What the player chose wins.
     const auto chosenBuffer = settings::get ("audioBuffer").getIntValue();
@@ -98,7 +94,7 @@ AudioEngine::~AudioEngine()
     devices.removeAudioCallback (this);
     devices.closeAudioDevice();
     cancelPendingUpdate();
-    instrument.reset();
+    renderer.setPiano (nullptr);
 }
 
 //==============================================================================
@@ -120,7 +116,7 @@ void AudioEngine::selectSound (const juce::String& id)
 {
     saveState();
     editor.reset();
-    install (nullptr);
+    renderer.setPiano (nullptr);
     soundId = id;
     settings::set ("sound", id);
     const auto request = ++loadRequest;
@@ -139,7 +135,7 @@ void AudioEngine::selectSound (const juce::String& id)
 
     settings::set ("soundLoading", id);
 
-    formats.createPluginInstanceAsync (description, sampleRate, blockSize, [weak = juce::WeakReference<AudioEngine> (this), request, id] (std::unique_ptr<juce::AudioPluginInstance> loaded, const juce::String& error)
+    formats.createPluginInstanceAsync (description, renderer.rate(), renderer.maxBlock(), [weak = juce::WeakReference<AudioEngine> (this), request, id] (std::unique_ptr<juce::AudioPluginInstance> loaded, const juce::String& error)
     {
         settings::set ("soundLoading", {});
         if (weak == nullptr || weak->loadRequest != request) return;
@@ -155,46 +151,20 @@ void AudioEngine::selectSound (const juce::String& id)
         if (juce::MemoryBlock state; weak->stateFile (id).loadFileAsData (state) && ! state.isEmpty())
             loaded->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
 
-        weak->prepare (*loaded);
-        weak->install (std::move (loaded));
+        weak->renderer.setInstrument (std::move (loaded));
         if (weak->onSoundChanged) weak->onSoundChanged ({});
     });
 }
 
 void AudioEngine::useBuiltIn (const juce::String& id)
 {
-    auto next = id == builtInPiano ? makePiano() : nullptr;
-    if (next != nullptr) next->setCurrentPlaybackSampleRate (sampleRate);
-
-    {
-        const juce::SpinLock::ScopedLockType lock (exchange);
-        std::swap (piano, next);
-    }
-
+    renderer.setPiano (id == builtInPiano ? makePiano() : nullptr);
     if (onSoundChanged) onSoundChanged ({});
-}
-
-/** The old one is destroyed here, on the message thread and outside the lock. */
-void AudioEngine::install (std::unique_ptr<juce::AudioPluginInstance> next)
-{
-    std::unique_ptr<juce::Synthesiser> oldPiano;
-    {
-        const juce::SpinLock::ScopedLockType lock (exchange);
-        std::swap (instrument, next);
-        std::swap (piano, oldPiano);
-    }
-
-    if (next != nullptr) next->releaseResources();
-}
-
-void AudioEngine::prepare (juce::AudioProcessor& p) const
-{
-    p.setRateAndBufferSizeDetails (sampleRate, blockSize);
-    p.prepareToPlay (sampleRate, blockSize);
 }
 
 void AudioEngine::showEditor()
 {
+    auto* instrument = renderer.currentInstrument();
     if (instrument == nullptr) return;
 
     if (editor != nullptr) editor->toFront (true);
@@ -213,6 +183,7 @@ juce::File AudioEngine::stateFile (const juce::String& id) const
 
 void AudioEngine::saveState()
 {
+    auto* instrument = renderer.currentInstrument();
     if (instrument == nullptr) return;
     juce::MemoryBlock state;
     instrument->getStateInformation (state);
@@ -303,7 +274,7 @@ double AudioEngine::outputDelayMs() const
     return 1000.0 * (device->getCurrentBufferSizeSamples() + device->getOutputLatencyInSamples()) / device->getCurrentSampleRate();
 }
 
-void AudioEngine::setClickOn (bool on) { clickOn = on; settings::set ("clickOn", on ? "1" : "0"); }
+void AudioEngine::setClickOn (bool on) { renderer.clickOn = on; settings::set ("clickOn", on ? "1" : "0"); }
 
 void AudioEngine::saveLevels() const
 {
@@ -312,193 +283,19 @@ void AudioEngine::saveLevels() const
 }
 
 //==============================================================================
-void AudioEngine::play (const juce::MidiMessage& message)
-{
-    if (running.load (std::memory_order_acquire)) keyboard.addMessageToQueue (message);
-}
-
-void AudioEngine::start (std::vector<flow::MidiEvent> events, std::vector<flow::Click> clicks, flow::PerformanceTime from)
-{
-    if (! isRunning()) return;
-
-    auto next = std::make_unique<Score>();
-    next->endNs = events.empty() ? 0 : events.back().time.ns + tailNs;
-    next->events = std::move (events);
-    next->clicks = std::move (clicks);
-
-    {
-        const juce::SpinLock::ScopedLockType lock (exchange);
-        std::swap (score, next);
-        playNs = std::max<std::int64_t> (0, from.ns);
-        shouldRelease = true;
-        playing = true;
-    }
-
-    positionNs = std::max<std::int64_t> (0, from.ns);
-}
-
-void AudioEngine::setClicks (std::vector<flow::Click> clicks)
-{
-    const juce::SpinLock::ScopedLockType lock (exchange);
-    if (score != nullptr) std::swap (score->clicks, clicks);
-}
-
-void AudioEngine::stop()
-{
-    std::unique_ptr<Score> old;
-    const juce::SpinLock::ScopedLockType lock (exchange);
-    if (playing.exchange (false)) shouldRelease = true;
-    std::swap (score, old);
-}
-
-void AudioEngine::expectBeat (flow::LiveClick::Beat beat)
-{
-    const juce::SpinLock::ScopedLockType lock (exchange);
-    liveClick.expect (beat);
-}
-
-void AudioEngine::forgetBeats()
-{
-    const juce::SpinLock::ScopedLockType lock (exchange);
-    liveClick.stop();
-}
-
-//==============================================================================
 void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
-    sampleRate = device->getCurrentSampleRate();
-    blockSize = device->getCurrentBufferSizeSamples();
-    keyboard.reset (sampleRate);
-    buffer.setSize (2, blockSize);
-    tick = {};
-
-    // The callback is not running yet, so nothing else uses these now.
-    if (piano != nullptr) piano->setCurrentPlaybackSampleRate (sampleRate);
-    if (instrument != nullptr) prepare (*instrument);
-    running.store (true, std::memory_order_release);
+    renderer.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
 }
 
-void AudioEngine::audioDeviceStopped()
-{
-    running = false;
-    playing = false;
-}
+void AudioEngine::audioDeviceStopped() { renderer.release(); }
 
 /** The end of the take was reached: let go of the score outside the audio thread. */
 void AudioEngine::handleAsyncUpdate() { if (! isPlaying()) stop(); }
 
 void AudioEngine::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int numSamples, const juce::AudioIODeviceCallbackContext& context)
 {
-    const juce::ScopedNoDenormals noDenormals;
-    for (int c = 0; c < numOut; ++c) juce::FloatVectorOperations::clear (out[c], numSamples);
-
-    const juce::SpinLock::ScopedLockType lock (exchange);
-    messages.clear();
-    keyboard.removeNextBlockOfMessages (messages, numSamples);
-    if (std::exchange (shouldRelease, false)) releaseNotes();
-
-    if (playing.load())
-        collectPlayback (numSamples);
-    else
-    {
-        // The moment at which this block will be heard, where the system tells; otherwise now.
-        const auto from = context.hostTimeNs != nullptr ? static_cast<std::int64_t> (*context.hostTimeNs) : static_cast<std::int64_t> (juce::Time::getMillisecondCounterHiRes() * 1.0e6);
-        if (const auto s = liveClick.between (from, from + samplesToNs (numSamples, sampleRate)))
-            startClick (juce::jlimit (0, numSamples - 1, static_cast<int> (static_cast<double> (s->timeNs - from) * 1.0e-9 * sampleRate)), s->startsBar);
-    }
-
-    renderSound (numSamples);
-
-    for (int c = 0; c < numOut; ++c)
-        juce::FloatVectorOperations::addWithMultiply (out[c], buffer.getReadPointer (std::min (c, 1)), soundGain.load(), numSamples);
-
-    renderClick (out, numOut, numSamples);
-
-    for (int c = 0; c < numOut; ++c)
-        juce::FloatVectorOperations::clip (out[c], out[c], -1.0f, 1.0f, numSamples);
-}
-
-void AudioEngine::collectPlayback (int numSamples)
-{
-    const auto end = playNs + samplesToNs (numSamples, sampleRate);
-    const auto offset = [&] (flow::PerformanceTime t) { return juce::jlimit (0, numSamples - 1, static_cast<int> (static_cast<double> (t.ns - playNs) * 1.0e-9 * sampleRate)); };
-    const auto isBefore = [] (const auto& e, std::int64_t t) { return e.time.ns < t; };
-
-    for (auto e = std::lower_bound (score->events.begin(), score->events.end(), playNs, isBefore); e != score->events.end() && e->time.ns < end; ++e)
-    {
-        messages.addEvent (e->bytes.data(), e->size, offset (e->time));
-        const auto type = e->bytes[0] & 0xf0;
-        if (type == 0x90 || type == 0x80) sounding[e->bytes[0] & 0x0f][e->bytes[1] & 0x7f] = type == 0x90 && e->bytes[2] > 0;
-    }
-
-    for (auto c = std::lower_bound (score->clicks.begin(), score->clicks.end(), playNs, isBefore); c != score->clicks.end() && c->time.ns < end; ++c)
-        startClick (offset (c->time), c->startsBar);
-
-    playNs = end;
-    positionNs.store (end);
-
-    if (playNs >= score->endNs)
-    {
-        playing = false;
-        shouldRelease = true;
-        triggerAsyncUpdate();
-    }
-}
-
-/** Ends what the take left sounding, not what is being held on the keyboard. */
-void AudioEngine::releaseNotes()
-{
-    for (int channel = 0; channel < 16; ++channel)
-    {
-        auto wasUsed = false;
-
-        for (int key = 0; key < 128; ++key)
-            if (std::exchange (sounding[static_cast<std::size_t> (channel)][static_cast<std::size_t> (key)], false))
-            {
-                messages.addEvent (juce::MidiMessage::noteOff (channel + 1, key), 0);
-                wasUsed = true;
-            }
-
-        if (wasUsed || channel == 0) messages.addEvent (juce::MidiMessage::controllerEvent (channel + 1, 64, 0), 0);
-    }
-}
-
-void AudioEngine::renderSound (int numSamples)
-{
-    const auto channels = instrument != nullptr ? std::max ({ 2, instrument->getTotalNumInputChannels(), instrument->getTotalNumOutputChannels() }) : 2;
-    buffer.setSize (channels, numSamples, false, false, true);
-    buffer.clear();
-
-    if (instrument != nullptr)
-    {
-        const juce::ScopedLock busy (instrument->getCallbackLock());
-        if (! instrument->isSuspended()) instrument->processBlock (buffer, messages);
-        if (instrument->getTotalNumOutputChannels() == 1) buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
-    }
-    else if (piano != nullptr)
-        piano->renderNextBlock (buffer, messages, 0, numSamples);
-}
-
-void AudioEngine::startClick (int offset, bool accent)
-{
-    if (! clickOn.load()) return;
-    tick.wait = offset;
-    tick.left = static_cast<int> (0.06 * sampleRate);
-    tick.phase = 0.0;
-    tick.step = juce::MathConstants<double>::twoPi * (accent ? 1760.0 : 1175.0) / sampleRate;
-    tick.level = accent ? 0.9f : 0.55f;
-    tick.fade = static_cast<float> (std::exp (-1.0 / (0.009 * sampleRate)));
-}
-
-void AudioEngine::renderClick (float* const* out, int numOut, int numSamples)
-{
-    const auto gain = clickGain.load();
-
-    for (int i = std::exchange (tick.wait, 0); i < numSamples && tick.left > 0; ++i, --tick.left)
-    {
-        const auto v = gain * tick.level * static_cast<float> (std::sin (tick.phase));
-        for (int c = 0; c < std::min (2, numOut); ++c) out[c][i] += v;
-        tick.phase += tick.step;
-        tick.level *= tick.fade;
-    }
+    // The moment at which this block will be heard, where the system tells; otherwise now.
+    const auto heardAt = context.hostTimeNs != nullptr ? static_cast<std::int64_t> (*context.hostTimeNs) : static_cast<std::int64_t> (juce::Time::getMillisecondCounterHiRes() * 1.0e6);
+    renderer.render (out, numOut, numSamples, heardAt);
 }
