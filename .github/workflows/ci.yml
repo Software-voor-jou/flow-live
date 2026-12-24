@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Build and test on macOS
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    name: Address, undefined behaviour and thread sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: cmake -S . -B build -DFLOW_BUILD_APP=OFF -DFLOW_SANITIZE=ON
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - name: Recorder under the thread sanitizer
+        run: |
+          g++ -std=c++20 -O1 -g -fsanitize=thread -Icore/include -Itests \
+            tests/main.cpp tests/RecorderTests.cpp core/src/*.cpp -o recorder_tests
+          ./recorder_tests
+
+  static-analysis:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y clang-tidy
+      - run: |
+          clang-tidy --quiet --warnings-as-errors='*' \
+            --checks='-*,bugprone-*,-bugprone-easily-swappable-parameters,clang-analyzer-*,performance-*,-performance-inefficient-vector-operation' \
+            core/src/*.cpp -- -std=c++20 -Icore/include
