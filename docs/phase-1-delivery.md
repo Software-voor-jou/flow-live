@@ -22,16 +22,16 @@ Zie [architecture.md](architecture.md).
 | Confidence of "onbekend" | Gehaald | Losse noten, kwinten, clusters en willekeurige timing |
 | Grenzen handmatig corrigeerbaar | Gehaald | Correcties overleven heranalyse; in de app nagelopen |
 | Export opent in Logic Pro met juist tempo | **Open** | Python-bibliotheek `mido` leest het bestand; timing binnen 0,7 ms |
-| Tests voor conversie, tempo, lege en dichte input | Gehaald | 98 tests (met fase 2), waaronder property- en fuzztests |
+| Tests voor conversie, tempo, lege en dichte input | Gehaald | 99 tests (met fase 2), waaronder property- en fuzztests |
 
 Ook uitgevoerd: address- en undefined-behaviour-sanitizers, clang-tidy en een controle van de broncode met clang en libc++.
 
 ## 5. Nog door een mens te testen
 1. ~~`scripts/build.sh` op de Mac: build en tests slagen, app opent.~~ Gehaald op 23 december 2026.
 2. Keyboard kiezen, een minuut snel spelen met pedaal, Stop. *Deels gehaald op 23 december: 354 noten opgenomen met een MPK Mini Mk II; pedaal en snel spel nog niet.* Er staat geen melding over verloren events.
-3. Keyboard tijdens de opname loshalen en terugsteken. De opname gaat door.
+3. ~~Keyboard tijdens de opname loshalen en terugsteken. De opname gaat door.~~ Gehaald op 24 december 2026: na 8,3 seconden zonder keyboard ging de opname verder, met alle 150 noten compleet. Losgetrokken met een ingedrukte toets is alleen met een automatische test nagelopen.
 4. Een stuk met duidelijke versnelling en vertraging spelen. De curve volgt; noteer waar niet. *Eerste resultaat: een bewuste vertraging rond maat 20 (van 88 naar 77 BPM) is correct gevonden.*
-5. Exporteren en in een **leeg** Logic-project openen, met tempo importeren. Noten vallen op de maatstrepen en het tempo wisselt op dezelfde plek als in FlowLive.
+5. *Op verzoek van de producteigenaar uitgesteld.* Exporteren en in een **leeg** Logic-project openen, met tempo importeren. Noten vallen op de maatstrepen en het tempo wisselt op dezelfde plek als in FlowLive.
 
 ## Meting op echt spel
 
@@ -57,5 +57,5 @@ De verbetering is op deze opname gevonden.
 - **Licentie.** Besluit van 23 december 2026: het hele project is voorlopig open source onder AGPLv3, net als JUCE. Een gesloten versie vraagt later een commerciële JUCE-licentie en toestemming van iedereen die code heeft bijgedragen.
 
 ## 7. Afwijkingen van de guardrails
-- **CI** is geschreven als `.github/workflows/ci.yml`, maar moet nog aan het project worden toegevoegd en op GitHub draaien.
+- **CI** staat in `.github/workflows/ci.yml`: bouwen en testen op macOS, sanitizers en clang-tidy. De eerste run op GitHub moet nog slagen.
 - **Prestaties op Apple Silicon** zijn nog niet apart gemeten; de tests draaien er in ongeveer zes seconden.

@@ -1,5 +1,7 @@
 # FlowLive
 
+[![CI](https://github.com/Software-voor-jou/flow-live/actions/workflows/ci.yml/badge.svg)](https://github.com/Software-voor-jou/flow-live/actions/workflows/ci.yml)
+
 A standalone macOS music environment that follows the musician, instead of the other way round.
 
 FlowLive listens to free MIDI playing and finds the tempo, bars, chords and structure in it, live and afterwards.
