@@ -1,3 +1,33 @@
+# Build output
 build/
 build-*/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# macOS
 .DS_Store
+._*
+*.dSYM/
+
+# Editors
+.idea/
+.vscode/
+.cache/
+*.swp
+*~
+xcuserdata/
+*.xcuserstate
+
+# Exports and temporary files
+*.log
+*.tmp
+/*.mid
+/*.wav
+
+# Secrets and signing
+.env
+*.p12
+*.p8
+*.cer
+*.mobileprovision
