@@ -40,7 +40,7 @@ public:
     std::optional<Sound> between (std::int64_t fromNs, std::int64_t toNs);
 
 private:
-    void advance();
+    static void advance (Beat&);
 
     std::optional<Beat> next;
     std::optional<std::int64_t> last;       ///< Time of the last click.

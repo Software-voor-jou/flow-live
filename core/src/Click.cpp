@@ -34,10 +34,10 @@ std::vector<Click> clicksFor (const Parts& parts, PerformanceTime end)
     return result;
 }
 
-void LiveClick::advance()
+void LiveClick::advance (Beat& beat)
 {
-    next->timeNs += next->periodNs;
-    next->inBar = next->inBar % next->beatsPerBar + 1;
+    beat.timeNs += beat.periodNs;
+    beat.inBar = beat.inBar % beat.beatsPerBar + 1;
 }
 
 void LiveClick::expect (Beat beat)
@@ -46,7 +46,7 @@ void LiveClick::expect (Beat beat)
     next = beat;
 
     // A new prediction of a beat that has already sounded is about the beat after it.
-    while (last && next->timeNs <= *last + next->periodNs / 2) advance();
+    while (last && next->timeNs <= *last + next->periodNs / 2) advance (*next);
 }
 
 std::optional<LiveClick::Sound> LiveClick::between (std::int64_t fromNs, std::int64_t toNs)
@@ -55,12 +55,12 @@ std::optional<LiveClick::Sound> LiveClick::between (std::int64_t fromNs, std::in
     if (! next) return {};
 
     // Better no click than one that is clearly late.
-    while (next->timeNs < fromNs - lateNs) advance();
+    while (next->timeNs < fromNs - lateNs) advance (*next);
     if (next->timeNs >= toNs) return {};
 
     const Sound sound { std::max (fromNs, next->timeNs), next->inBar == 1 };
     last = next->timeNs;
-    advance();
+    advance (*next);
     return sound;
 }
 
