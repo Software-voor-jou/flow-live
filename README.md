@@ -1,59 +1,69 @@
 # FlowLive
 
-Zelfstandige macOS-muziekomgeving die de muzikant volgt in plaats van andersom.
+A standalone macOS music environment that follows the musician, instead of the other way round.
 
-**Actieve fase: 2 – MIDI-layers en quantisering**, te beginnen met live volgen. Plan: [docs/phase-2-plan.md](docs/phase-2-plan.md).
-Van fase 1 staan nog punten open: [docs/phase-1-delivery.md](docs/phase-1-delivery.md).
-Bindende regels: [docs/blueprint/00_GUARDRAILS.md](docs/blueprint/00_GUARDRAILS.md).
+FlowLive listens to free MIDI playing and finds the tempo, bars, chords and structure in it, live and afterwards.
 
-## Bouwen op macOS
+**Active phase: 2 – MIDI layers and quantisation**, starting with live following. Plan: [docs/phase-2-plan.md](docs/phase-2-plan.md).
+Some points of phase 1 are still open: [docs/phase-1-delivery.md](docs/phase-1-delivery.md).
+Binding rules: [docs/blueprint/00_GUARDRAILS.md](docs/blueprint/00_GUARDRAILS.md).
+The documents in `docs/` are in Dutch.
 
-Nodig: Xcode (of de command line tools), CMake 3.22 of nieuwer en de eerste keer internet, omdat JUCE 9.0.7 wordt opgehaald.
+## Building on macOS
+
+You need Xcode (or its command line tools), CMake 3.22 or newer and, the first time, an internet connection to fetch JUCE 9.0.7.
 
 ```bash
 brew install cmake
 scripts/build.sh
 ```
 
-Het script bouwt, draait de tests en opent de app. Werken in Xcode kan met `cmake -S . -B build-xcode -G Xcode`.
+The script builds the app, runs the tests and opens the app. To work in Xcode, use `cmake -S . -B build-xcode -G Xcode`.
 
-## Gebruik
+## Usage
 
-1. Zonder keyboard: open `examples/example.flow`, een gesimuleerde uitvoering met versnelling en vertraging.
-2. Met keyboard: kies de MIDI-ingang en druk op **Record** (of spatie). FlowLive wacht op je eerste noot; daar begint de tijd. FlowLive maakt zelf nog geen geluid; laat een andere app, zoals Logic of MainStage, meeluisteren.
-3. Tijdens het spelen vult de tijdlijn zich: tempo, maten, akkoorden en noten, met links groot het huidige akkoord, de tel, de fase en de maat daarbinnen. Er zijn 16 maten in beeld; daarna scrolt het. Met de zoomknoppen toon je er meer of minder.
-   - **Nieuwe fase:** tik op je pad, op de knop **Nieuwe fase** of op return. De fase begint op de volgende maat; ben je hooguit een halve tel te laat, dan telt de maat die net begon. Bij een nieuw keyboard vraagt FlowLive je één keer een pad te kiezen (een gewone toets mag ook, bijvoorbeeld de laagste of hoogste); later kan dat met de knop bij **Fasen**.
-4. Na **Stop** volgt een nauwkeuriger analyse van tempocurve, akkoorden, toonsoort en frases, elk met een zekerheidspercentage.
-5. Corrigeren:
-   - tellen in de maatbalk verslepen; rechtsklik om een tel toe te voegen, te verwijderen of als maatbegin te kiezen;
-   - **½×** en **2×** als het tempo dubbel of half is gelezen;
-   - **Auto** analyseert opnieuw, ook een oudere opname met een nieuwere versie van FlowLive;
-   - dubbelklik op een akkoord om de naam te wijzigen, sleep de linkerrand om het te verplaatsen, rechtsklik voor meer;
-   - klik op een fase om haar tempo, maatsoort en toonsoort te zien; dubbelklik om haar een naam te geven, sleep de grens om haar te verschuiven, rechtsklik om te splitsen of samen te voegen.
-6. **Export MIDI** maakt een bestand met tempo, maatsoort, markers en noten.
+1. Without a keyboard: open `examples/example.flow`, a simulated performance that speeds up and slows down.
+2. With a keyboard: choose the MIDI input and press **Record** (or space). FlowLive waits for your first note; time starts there. You hear the instrument chosen under **Sound**.
+3. While you play, the timeline fills with tempo, bars, chords and notes. On the left you see the current chord, the beat, the part and the bar within it. The view shows 16 bars and then scrolls; the zoom buttons show more or fewer.
+   - **New part:** tap your pad, the **New part** button or return. The part starts at the next bar; if you are at most half a beat late, the bar that just began counts. With a new keyboard, FlowLive asks you once to choose a pad. An ordinary key works too, for example the lowest or highest. You can change it later with the button next to **Parts**.
+4. After **Stop**, a more precise analysis finds the tempo curve, chords, key and phrases, each with a confidence percentage.
+5. To correct the result:
+   - drag beats in the ruler; right-click to add or remove a beat, or to make it the start of a bar;
+   - use **½×** and **2×** if the tempo was read at double or half speed;
+   - **Auto** analyses again, including older recordings with a newer version of FlowLive;
+   - double-click a chord to rename it, drag its left edge to move it, right-click for more;
+   - click a part to see its tempo, time signature and key; double-click to name it, drag its boundary to move it, right-click to split or merge.
+6. **Export MIDI** creates a file with tempo, time signatures, markers and notes.
 
-De interface is Nederlands of Engels. FlowLive volgt de taal van je Mac; met de wereldbolknop onderin wissel je.
-Blauw is een lager tempo, honinggeel een hoger tempo. De lijnenbundel wordt breder waar de analyse minder zeker is.
+The interface is in English or Dutch. FlowLive follows the language of your Mac; the globe button at the bottom switches it.
+Blue is a lower tempo, honey yellow a higher one. The bundle of lines widens where the analysis is less certain.
 
-Met de knop **MIDI** onderin zie je elk bericht van elk aangesloten apparaat, te filteren op apparaat en type.
+The **MIDI** button at the bottom shows every message from every connected device, with filters for device and type.
 
-Sneltoetsen: spatie, return, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. Zoomen: ⌘ + scrollen of knijpen.
+Keyboard shortcuts: space, return, P, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. Zoom with ⌘ + scroll or by pinching.
 
-## Indeling
+## Sound and click
 
-| Map | Inhoud |
+- **Sound** (at the bottom): choose an Audio Unit instrument, the output and the volumes. **Edit sound** opens the Audio Unit's own window. If Pianoteq is installed, FlowLive picks it the first time.
+- **Click** (at the bottom): a click at the detected tempo, higher on beat 1. Live, it starts as soon as the tempo is known.
+- **P** or the play button: listen back to the recording with the click. Click in the tempo or notes lane to choose where to start.
+- If another app also listens to your keyboard, choose **No sound** under **Sound**; otherwise you hear everything twice.
+
+## Layout
+
+| Folder | Contents |
 |---|---|
-| `core/` | Domein, opname, analyse en MIDI-export. Zonder JUCE of UI. |
-| `storage/` | Projectbestanden lezen en schrijven. |
-| `app/` | JUCE-app: MIDI-ingang, transport en tijdlijn. |
-| `assets/` | Logo, iconen en de Nederlandse vertaling (`nl.txt`). |
-| `tests/` | Unit-, property-, fuzz- en stresstests. |
-| `docs/` | Blauwdruk, architectuur, projectformaat en oplevering. |
+| `core/` | Domain, recording, analysis and MIDI export. No JUCE, no UI. |
+| `storage/` | Reading and writing project files. |
+| `app/` | JUCE app: MIDI input, sound, transport and timeline. |
+| `assets/` | Logo, icons and the Dutch translation (`nl.txt`). |
+| `tests/` | Unit, property, fuzz and stress tests. |
+| `docs/` | Blueprint, architecture, project format and delivery notes, in Dutch. |
 
-Alleen de kern testen, zonder JUCE: `cmake -S . -B build-core -DFLOW_BUILD_APP=OFF && cmake --build build-core && ctest --test-dir build-core`.
-Met sanitizers: voeg `-DFLOW_SANITIZE=ON` toe.
+To test only the core, without JUCE: `cmake -S . -B build-core -DFLOW_BUILD_APP=OFF && cmake --build build-core && ctest --test-dir build-core`.
+Add `-DFLOW_SANITIZE=ON` for sanitizers.
 
-## Licentie
+## License
 
-Copyright © 2026 Software voor jou. FlowLive valt onder de [GNU Affero General Public License v3.0](LICENSE).
-JUCE wordt gebruikt onder dezelfde AGPLv3. De iconen komen uit [Font Awesome Free](assets/icons/LICENSE.md) (CC BY 4.0).
+Copyright © 2026 Software voor jou. FlowLive is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+JUCE is used under the same AGPLv3. The icons come from [Font Awesome Free](assets/icons/LICENSE.md) (CC BY 4.0).
