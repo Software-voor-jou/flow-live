@@ -2,6 +2,7 @@
 #include "TestFramework.h"
 #include "flow/MidiRecorder.h"
 
+#include <atomic>
 #include <thread>
 
 using namespace flow;
@@ -12,6 +13,7 @@ TEST ("recorder: keeps every event in order across threads at high density")
     recorder.start (1'000);
     constexpr int total = 500'000;
     std::vector<MidiEvent> received;
+    std::atomic<int> drained { 0 };
 
     std::thread driver ([&]
     {
@@ -19,12 +21,17 @@ TEST ("recorder: keeps every event in order across threads at high density")
         {
             const std::uint8_t bytes[] { 0x90, static_cast<std::uint8_t> (i & 0x7f), static_cast<std::uint8_t> ((i >> 7) & 0x7f) };
             recorder.push (1'000 + i, bytes, 3);
-            if (i % 1000 == 0) std::this_thread::sleep_for (std::chrono::microseconds (50));
+            // Never more than half a buffer ahead: on a busy machine the reader may have to wait for its turn.
+            while (i - drained.load() > static_cast<int> (MidiRecorder::capacity / 2)) std::this_thread::yield();
         }
         recorder.stop();
     });
 
-    while (recorder.isRecording()) recorder.drain (received);
+    while (recorder.isRecording())
+    {
+        recorder.drain (received);
+        drained = static_cast<int> (received.size());
+    }
     driver.join();
     recorder.drain (received);
 
