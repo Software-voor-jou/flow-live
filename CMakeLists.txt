@@ -131,7 +131,7 @@ if(FLOW_BUILD_APP)
         storage/ProjectFile.cpp)
     if(APPLE)
         target_sources(FlowLive PRIVATE app/MacWindow.mm)
-        target_link_libraries(FlowLive PRIVATE "-framework Cocoa")
+        target_link_libraries(FlowLive PRIVATE "-framework Cocoa" "-framework CoreAudioKit")
     endif()
     # Only our own files: JUCE modules are compiled into this target as well.
     set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
