@@ -5,17 +5,19 @@
 
 SoundPanel::SoundPanel (AudioEngine& e) : engine (e), alive (&e)
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &soundLabel, &levelLabel, &clickLabel, &outputLabel, &problemLabel, &soundBox, &outputBox, &editorButton, &levelSlider, &clickSlider })
+    for (auto* c : std::initializer_list<juce::Component*> { &soundLabel, &levelLabel, &clickLabel, &outputLabel, &bufferLabel, &rateLabel, &delayLabel, &problemLabel, &soundBox, &outputBox, &bufferBox, &rateBox, &editorButton, &levelSlider, &clickSlider })
         addAndMakeVisible (c);
 
     soundLabel.setText (tr ("Sound"), juce::dontSendNotification);
     levelLabel.setText (tr ("Volume"), juce::dontSendNotification);
     clickLabel.setText (tr ("Click volume"), juce::dontSendNotification);
     outputLabel.setText (tr ("Output"), juce::dontSendNotification);
+    bufferLabel.setText (tr ("Buffer"), juce::dontSendNotification);
+    rateLabel.setText (tr ("Sample rate"), juce::dontSendNotification);
     editorButton.setButtonText (tr ("Edit sound"));
     editorButton.setColour (juce::TextButton::buttonColourId, theme::raised);
 
-    for (auto* l : { &soundLabel, &levelLabel, &clickLabel, &outputLabel, &problemLabel })
+    for (auto* l : { &soundLabel, &levelLabel, &clickLabel, &outputLabel, &bufferLabel, &rateLabel, &delayLabel, &problemLabel })
     {
         l->setFont (theme::text (14.0f));
         l->setColour (juce::Label::textColourId, theme::mist);
@@ -25,6 +27,7 @@ SoundPanel::SoundPanel (AudioEngine& e) : engine (e), alive (&e)
     problemLabel.setColour (juce::Label::textColourId, theme::fast);
     problemLabel.setJustificationType (juce::Justification::topLeft);
     problemLabel.setMinimumHorizontalScale (1.0f);
+    delayLabel.setMinimumHorizontalScale (1.0f);
 
     for (auto* s : { &levelSlider, &clickSlider })
     {
@@ -52,7 +55,10 @@ SoundPanel::SoundPanel (AudioEngine& e) : engine (e), alive (&e)
         problemLabel.setText (tr ("Loading…"), juce::dontSendNotification);
         engine.selectSound (sounds[static_cast<std::size_t> (soundBox.getSelectedItemIndex())].id);
     };
-    outputBox.onChange = [this] { problemLabel.setText (engine.selectOutput (outputBox.getText()), juce::dontSendNotification); };
+    // The item ids are the values themselves.
+    outputBox.onChange = [this] { report (engine.selectOutput (outputBox.getText())); };
+    bufferBox.onChange = [this] { report (engine.selectBufferSize (bufferBox.getSelectedId())); };
+    rateBox.onChange = [this] { report (engine.selectSampleRate (rateBox.getSelectedId())); };
     editorButton.onClick = [this] { engine.showEditor(); };
 
     engine.onSoundChanged = [this] (const juce::String& problem)
@@ -62,7 +68,7 @@ SoundPanel::SoundPanel (AudioEngine& e) : engine (e), alive (&e)
     };
 
     refresh();
-    setSize (380, 262);
+    setSize (400, 384);
 }
 
 SoundPanel::~SoundPanel()
@@ -72,12 +78,30 @@ SoundPanel::~SoundPanel()
     engine.saveLevels();
 }
 
+void SoundPanel::report (const juce::String& problem)
+{
+    problemLabel.setText (problem, juce::dontSendNotification);
+    refresh();
+}
+
 void SoundPanel::refresh()
 {
     for (std::size_t i = 0; i < sounds.size(); ++i)
         if (sounds[i].id == engine.currentSound()) soundBox.setSelectedItemIndex (static_cast<int> (i), juce::dontSendNotification);
 
     outputBox.setText (engine.currentOutput(), juce::dontSendNotification);
+
+    bufferBox.clear (juce::dontSendNotification);
+    for (const auto size : engine.bufferSizes()) bufferBox.addItem (tr ("%1 samples").replace ("%1", juce::String (size)), size);
+    bufferBox.setSelectedId (engine.currentBufferSize(), juce::dontSendNotification);
+
+    rateBox.clear (juce::dontSendNotification);
+    for (const auto rate : engine.sampleRates()) rateBox.addItem (juce::String (rate / 1000.0) + " kHz", juce::roundToInt (rate));
+    rateBox.setSelectedId (juce::roundToInt (engine.currentSampleRate()), juce::dontSendNotification);
+
+    for (auto* box : { &bufferBox, &rateBox }) box->setEnabled (box->getNumItems() > 0);
+    const auto delay = engine.outputDelayMs();
+    delayLabel.setText (delay > 0.0 ? tr ("Delay %1 ms. Choose a larger buffer if you hear crackles.").replace ("%1", juce::String (delay, 1)) : juce::String(), juce::dontSendNotification);
     editorButton.setEnabled (engine.hasEditor());
 }
 
@@ -99,5 +123,8 @@ void SoundPanel::resized()
     row (levelLabel, levelSlider);
     row (clickLabel, clickSlider);
     row (outputLabel, outputBox);
+    row (bufferLabel, bufferBox);
+    row (rateLabel, rateBox);
+    delayLabel.setBounds (area.removeFromTop (38));
     problemLabel.setBounds (area);
 }

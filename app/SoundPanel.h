@@ -13,12 +13,13 @@ public:
 
 private:
     void refresh();
+    void report (const juce::String& problem);
 
     AudioEngine& engine;
     juce::WeakReference<AudioEngine> alive;     ///< The box around this panel may outlive the main window.
     std::vector<AudioEngine::Sound> sounds;
-    juce::Label soundLabel, levelLabel, clickLabel, outputLabel, problemLabel;
-    juce::ComboBox soundBox, outputBox;
+    juce::Label soundLabel, levelLabel, clickLabel, outputLabel, bufferLabel, rateLabel, delayLabel, problemLabel;
+    juce::ComboBox soundBox, outputBox, bufferBox, rateBox;
     juce::TextButton editorButton;
     juce::Slider levelSlider, clickSlider;
 };

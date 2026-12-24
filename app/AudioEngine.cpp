@@ -12,6 +12,7 @@ namespace
     const char* const instrumentPrefix = "AudioUnit:Synths/";
     const char* const macPiano = "aumu,dls ,appl";              // the General MIDI synth of macOS, which starts as a piano
     constexpr std::int64_t tailNs = 2'000'000'000;
+    constexpr int liveBuffer = 128;
 
     std::int64_t samplesToNs (double samples, double rate) { return static_cast<std::int64_t> (samples * 1.0e9 / rate); }
 
@@ -49,16 +50,21 @@ AudioEngine::AudioEngine()
     if (const auto s = settings::get ("clickLevel"); s.isNotEmpty()) clickGain = s.getFloatValue();
     if (const auto s = settings::get ("soundLevel"); s.isNotEmpty()) soundGain = s.getFloatValue();
 
-    // A small buffer, because this is played live.
+    // A small buffer, because this is played live. What the player chose wins.
+    const auto chosenBuffer = settings::get ("audioBuffer").getIntValue();
+    const auto chosenRate = settings::get ("audioRate").getDoubleValue();
     juce::AudioDeviceManager::AudioDeviceSetup wanted;
-    wanted.bufferSize = 128;
+    wanted.bufferSize = chosenBuffer > 0 ? chosenBuffer : liveBuffer;
+    wanted.sampleRate = chosenRate;
     wanted.outputDeviceName = settings::get ("audioOutput");
     devices.initialise (0, 2, nullptr, true, {}, wanted.outputDeviceName.isEmpty() ? nullptr : &wanted);
 
-    if (auto* device = devices.getCurrentAudioDevice(); device != nullptr && device->getCurrentBufferSizeSamples() > 256)
+    if (auto* device = devices.getCurrentAudioDevice(); device != nullptr)
     {
         auto setup = devices.getAudioDeviceSetup();
-        setup.bufferSize = 128;
+        if (chosenBuffer > 0) setup.bufferSize = chosenBuffer;
+        else if (device->getCurrentBufferSizeSamples() > 256) setup.bufferSize = liveBuffer;
+        if (chosenRate > 0.0 && device->getAvailableSampleRates().contains (chosenRate)) setup.sampleRate = chosenRate;
         devices.setAudioDeviceSetup (setup, true);
     }
 
@@ -227,11 +233,74 @@ juce::String AudioEngine::selectOutput (const juce::String& name)
 {
     auto setup = devices.getAudioDeviceSetup();
     setup.outputDeviceName = name;
-    setup.bufferSize = 128;
-    setup.sampleRate = 0.0;
-    const auto error = devices.setAudioDeviceSetup (setup, true);
+    setup.sampleRate = 0.0;     // Whatever the new output is set to.
+    const auto error = apply (setup);
     if (error.isEmpty()) settings::set ("audioOutput", name);
     return error;
+}
+
+/** Leaves the old choice in place when the output refuses the new one. */
+juce::String AudioEngine::apply (juce::AudioDeviceManager::AudioDeviceSetup setup)
+{
+    const auto old = devices.getAudioDeviceSetup();
+    const auto error = devices.setAudioDeviceSetup (setup, true);
+    if (error.isNotEmpty()) devices.setAudioDeviceSetup (old, true);
+    return error;
+}
+
+juce::Array<int> AudioEngine::bufferSizes() const
+{
+    juce::Array<int> sizes;
+    if (auto* device = devices.getCurrentAudioDevice())
+    {
+        for (const auto size : device->getAvailableBufferSizes())
+            if (size >= 32 && size <= 2048 && juce::isPowerOfTwo (size)) sizes.addUsingDefaultSort (size);
+        if (! sizes.contains (currentBufferSize())) sizes.addUsingDefaultSort (currentBufferSize());
+    }
+    return sizes;
+}
+
+int AudioEngine::currentBufferSize() const
+{
+    auto* device = devices.getCurrentAudioDevice();
+    return device != nullptr ? device->getCurrentBufferSizeSamples() : 0;
+}
+
+juce::String AudioEngine::selectBufferSize (int samples)
+{
+    auto setup = devices.getAudioDeviceSetup();
+    setup.bufferSize = samples;
+    const auto error = apply (setup);
+    if (error.isEmpty()) settings::set ("audioBuffer", juce::String (samples));
+    return error;
+}
+
+juce::Array<double> AudioEngine::sampleRates() const
+{
+    auto* device = devices.getCurrentAudioDevice();
+    return device != nullptr ? device->getAvailableSampleRates() : juce::Array<double>();
+}
+
+double AudioEngine::currentSampleRate() const
+{
+    auto* device = devices.getCurrentAudioDevice();
+    return device != nullptr ? device->getCurrentSampleRate() : 0.0;
+}
+
+juce::String AudioEngine::selectSampleRate (double rate)
+{
+    auto setup = devices.getAudioDeviceSetup();
+    setup.sampleRate = rate;
+    const auto error = apply (setup);
+    if (error.isEmpty()) settings::set ("audioRate", juce::String (rate));
+    return error;
+}
+
+double AudioEngine::outputDelayMs() const
+{
+    auto* device = devices.getCurrentAudioDevice();
+    if (device == nullptr || device->getCurrentSampleRate() <= 0.0) return 0.0;
+    return 1000.0 * (device->getCurrentBufferSizeSamples() + device->getOutputLatencyInSamples()) / device->getCurrentSampleRate();
 }
 
 void AudioEngine::setClickOn (bool on) { clickOn = on; settings::set ("clickOn", on ? "1" : "0"); }

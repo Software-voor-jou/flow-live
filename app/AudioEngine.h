@@ -33,6 +33,15 @@ public:
     juce::StringArray outputs() const;
     juce::String currentOutput() const;
     juce::String selectOutput (const juce::String& name);       ///< Returns what went wrong, or nothing.
+
+    juce::Array<int> bufferSizes() const;                       ///< In samples; what this output supports.
+    int currentBufferSize() const;
+    juce::String selectBufferSize (int samples);
+    juce::Array<double> sampleRates() const;
+    double currentSampleRate() const;
+    juce::String selectSampleRate (double);
+    double outputDelayMs() const;                               ///< From a key to the output, as the output reports it.
+
     bool isRunning() const { return running.load(); }
 
     //==============================================================================
@@ -70,6 +79,7 @@ private:
     void renderClick (float* const* out, int numOut, int numSamples);
     void releaseNotes();
 
+    juce::String apply (juce::AudioDeviceManager::AudioDeviceSetup);
     void prepare (juce::AudioProcessor&) const;
     void install (std::unique_ptr<juce::AudioPluginInstance>);
     void useBuiltIn (const juce::String& id);

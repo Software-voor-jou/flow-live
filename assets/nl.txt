@@ -180,3 +180,7 @@ countries: nl be
 "Hear the beats that FlowLive follows, while playing and during playback" = "Hoor de tellen die FlowLive volgt, tijdens het spelen en bij het afspelen"
 "Play the take with the click (P)" = "Speel de opname af met de klik (P)"
 "Stop playback (P)" = "Stop het afspelen (P)"
+"Buffer" = "Buffer"
+"Sample rate" = "Samplefrequentie"
+"%1 samples" = "%1 samples"
+"Delay %1 ms. Choose a larger buffer if you hear crackles." = "Vertraging %1 ms. Kies een grotere buffer als je gekraak hoort."

@@ -44,7 +44,7 @@ Keyboard shortcuts: space, return, P, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. Zoo
 
 ## Sound and click
 
-- **Sound** (at the bottom): choose an Audio Unit instrument, the output and the volumes. **Edit sound** opens the Audio Unit's own window. If Pianoteq is installed, FlowLive picks it the first time.
+- **Sound** (at the bottom): choose an Audio Unit instrument, the volumes, the output, the buffer size in samples and the sample rate. A smaller buffer responds faster; a larger one prevents crackles. **Edit sound** opens the Audio Unit's own window. If Pianoteq is installed, FlowLive picks it the first time.
 - **Click** (at the bottom): a click at the detected tempo, higher on beat 1. Live, it starts as soon as the tempo is known.
 - **P** or the play button: listen back to the recording with the click. Click in the tempo or notes lane to choose where to start.
 - If another app also listens to your keyboard, choose **No sound** under **Sound**; otherwise you hear everything twice.
