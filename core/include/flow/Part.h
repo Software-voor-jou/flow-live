@@ -1,6 +1,7 @@
 #pragma once
 
 #include "flow/Interpretation.h"
+#include "flow/Layer.h"
 
 #include <optional>
 
@@ -16,6 +17,10 @@ struct Part
     std::string name;                       ///< Empty until the user names it.
     PerformanceTime start;
     Interpretation interpretation;
+
+    Mix mix = {};                           ///< Of what was played in the take itself: layer 1.
+    std::vector<Layer> layers = {};         ///< Layer 2 and up.
+    int loopBars = 0;                       ///< Chosen length of the loop; 0 follows what was played.
 
     bool operator== (const Part&) const = default;
 };

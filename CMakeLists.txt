@@ -44,6 +44,7 @@ add_library(flow_core STATIC
     core/src/MidiRecorder.cpp
     core/src/PadTrigger.cpp
     core/src/Part.cpp
+    core/src/Playback.cpp
     core/src/Project.cpp
     core/src/StructureAnalysis.cpp
     core/src/TempoAnalysis.cpp
@@ -58,6 +59,7 @@ add_executable(flow_core_tests
     tests/LiveTests.cpp
     tests/MidiFileTests.cpp
     tests/PartTests.cpp
+    tests/PlaybackTests.cpp
     tests/ProjectTests.cpp
     tests/RecorderTests.cpp
     tests/TempoTests.cpp)
@@ -115,6 +117,7 @@ if(FLOW_BUILD_APP)
         assets/icons/magnifying-glass-minus.svg
         assets/icons/magnifying-glass-plus.svg
         assets/icons/play.svg
+        assets/icons/repeat.svg
         assets/icons/rotate-left.svg
         assets/icons/rotate-right.svg
         assets/icons/stop.svg
@@ -129,6 +132,7 @@ if(FLOW_BUILD_APP)
     target_sources(FlowLive PRIVATE
         app/AudioEngine.cpp
         app/Language.cpp
+        app/LayerPanel.cpp
         app/LiveReadout.cpp
         app/Main.cpp
         app/MainComponent.cpp
@@ -148,7 +152,7 @@ if(FLOW_BUILD_APP)
         target_link_libraries(FlowLive PRIVATE "-framework Cocoa" "-framework CoreAudioKit")
     endif()
     # Only our own files: JUCE modules are compiled into this target as well.
-    set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiGate.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/SoundRenderer.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
+    set_source_files_properties(app/AudioEngine.cpp app/Language.cpp app/LayerPanel.cpp app/LiveReadout.cpp app/Main.cpp app/MainComponent.cpp app/MidiGate.cpp app/MidiInputController.cpp app/MidiMonitor.cpp app/PadSetup.cpp app/Piano.cpp app/Settings.cpp app/SoundPanel.cpp app/SoundRenderer.cpp app/Theme.cpp app/TimelineView.cpp storage/ProjectFile.cpp
         PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
     target_include_directories(FlowLive PRIVATE storage)
     target_compile_definitions(FlowLive PRIVATE ${flow_juce_definitions}

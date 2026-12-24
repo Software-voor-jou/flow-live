@@ -49,7 +49,7 @@ TEST ("storage: a newer or foreign file is refused with a reason")
     auto project = example();
     const auto events = project.events();
     const auto json = storage::toJson (project);
-    CHECK (storage::fromJson (json.replace ("\"schemaVersion\": 3", "\"schemaVersion\": 4"), project).getErrorMessage().contains ("newer"));
+    CHECK (storage::fromJson (json.replace ("\"schemaVersion\": 4", "\"schemaVersion\": 5"), project).getErrorMessage().contains ("newer"));
     CHECK (storage::fromJson ("{\"a\": 1}", project).failed());
     CHECK (storage::fromJson ("", project).failed());
     CHECK (storage::load (juce::File ("/does/not/exist.flow"), project).failed());
@@ -99,6 +99,39 @@ TEST ("storage: parts survive, and schema 2 opens as one part")
     std::swap (parts[0], parts[1]);
     CHECK (storage::fromJson (storage::toJson (Project (old.events(), parts)), again).failed());
     CHECK (storage::fromJson (storage::toJson (Project (old.events(), Parts {})), again).failed());
+}
+
+TEST ("storage: layers survive, and files from before them still open")
+{
+    auto parts = example().parts();
+    Layer layer { "Bas \"é\"", std::make_shared<const std::vector<MidiEvent>> (example().events()), PerformanceTime::fromSeconds (1.25), 8'000'000'000, { true, false, 0.35 } };
+    parts[0].layers = { layer, layer };
+    parts[0].layers[1].mix.solo = true;
+    parts[0].mix = { false, true, 0.8 };
+    parts[0].loopBars = 8;
+    const Project original (example().events(), parts);
+
+    Project opened;
+    const auto json = storage::toJson (original);
+    CHECK (storage::fromJson (json, opened).wasOk());
+    const auto isSame = [&]
+    {
+        const auto& a = original.parts()[0];
+        const auto& b = opened.parts()[0];
+        return a.layers == b.layers && a.mix == b.mix && a.loopBars == b.loopBars;
+    };
+    CHECK (isSame());
+
+    for (const auto& [from, to] : { std::pair { "\"loopNs\": 8000000000", "\"loopNs\": 0" }, { "\"volume\": 0.35", "\"volume\": 3.5" }, { "\"loopBars\": 8", "\"loopBars\": -1" }, { "\"layers\"", "\"laye\"" } })
+    {
+        CHECK_MSG (json.contains (from), from);
+        CHECK_MSG (storage::fromJson (json.replace (from, to), opened).failed(), from);
+    }
+    CHECK (isSame());
+
+    // The recordings in tests/data are of schema 3.
+    CHECK (storage::load (juce::File (FLOW_SOURCE_DIR).getChildFile ("tests/data/recording-4.flow"), opened).wasOk());
+    CHECK (opened.parts()[0].layers.empty() && opened.parts()[0].mix == Mix {});
 }
 
 TEST ("storage: files of schema 1 still open, and 6/8 survives saving")

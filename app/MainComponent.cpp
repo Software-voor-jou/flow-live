@@ -3,7 +3,6 @@
 #include "ProjectFile.h"
 #include "SoundPanel.h"
 #include <BinaryData.h>
-#include "flow/Click.h"
 #include "flow/MidiFileExport.h"
 
 using namespace flow;
@@ -39,15 +38,16 @@ MainComponent::MainComponent()
 
     // The timeline first: lane controls lie on top of its left margin.
     for (auto* c : std::initializer_list<juce::Component*> { &timeline, &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton,
-                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
+                                                             &doubleButton, &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton,
                                                              &deviceBox, &meterBox, &keyBox, &timeLabel, &bpmLabel, &tempoLabel, &statusLabel, &pedalLabel })
         addAndMakeVisible (c);
 
     addChildComponent (readout);
+    addChildComponent (layerPanel);
     addChildComponent (padSetup);
 
     for (auto* b : std::initializer_list<juce::Button*> { &newButton, &openButton, &saveButton, &exportButton, &languageButton, &recordButton, &halfButton, &doubleButton,
-                                                          &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
+                                                          &automaticButton, &partButton, &monitorButton, &clickButton, &playButton, &loopButton, &soundButton, &undoButton, &redoButton, &zoomOutButton, &zoomInButton, &zoomAllButton })
         b->setWantsKeyboardFocus (false);
 
     for (auto* b : std::initializer_list<juce::Button*> { &exportButton, &halfButton, &doubleButton, &automaticButton, &partButton })
@@ -85,6 +85,8 @@ MainComponent::MainComponent()
     };
     monitorButton.onClick = [this] { toggleMonitor(); };
     playButton.onClick = [this] { togglePlayback(); };
+    loopButton.onClick = [this] { toggleLoop(); };
+    layerPanel.onEdit = [this] (Parts parts) { applyEdit (std::move (parts), false); };
     soundButton.onClick = [this] { openSoundPanel(); };
     clickButton.setClickingTogglesState (true);
     clickButton.setToggleState (audio.clickIsOn(), juce::dontSendNotification);
@@ -143,6 +145,13 @@ void MainComponent::toggleRecording()
         return;
     }
 
+    if (transport == Transport::layering)
+    {
+        recorder.stop();
+        transport = Transport::finishingLayer;
+        return;
+    }
+
     if (transport != Transport::stopped)
         return;
 
@@ -150,6 +159,7 @@ void MainComponent::toggleRecording()
         return showError (tr ("No MIDI input"), tr ("Connect a MIDI keyboard or choose an input."));
 
     padSetup.close();
+    if (loopOn && ! project.events().empty()) return startLayer();
     stopPlayback();
 
     // Every take is a new project, so an earlier recording is never overwritten.
@@ -172,6 +182,7 @@ void MainComponent::toggleRecording()
         midi.takePress();
         readout.setState (live, {}, live.interpretation.tempoMap);
         playFrom = {};
+        loopOn = false;
         timeline.setCursor ({}, false);
         recorder.startAtFirstNote();
         transport = Transport::recording;
@@ -224,6 +235,8 @@ void MainComponent::timerCallback()
         }
     }
 
+    if (transport == Transport::layering && ! audio.isPlaying()) toggleRecording();     // the output went away
+    if (isLayering()) followLayer();
     showPlayback();
 
     if (! padSetup.isVisible())
@@ -241,7 +254,7 @@ void MainComponent::timerCallback()
     const auto activity = midi.activity();
     energy = std::min (1.0f, energy * 0.92f + 0.22f * static_cast<float> (std::min<juce::uint32> (3, activity - lastActivity)));
 
-    if (transport == Transport::recording)
+    if (transport == Transport::recording || isLayering())
     {
         recordButton.setEnergy (energy);
     }
@@ -366,8 +379,73 @@ void MainComponent::showLive (const LiveState& state)
 }
 
 //==============================================================================
+std::optional<Loop> MainComponent::currentLoop() const
+{
+    if (isLayering()) return layerLoop;
+    return loopOn ? loopOf (project.notes(), project.parts(), std::min (timeline.selectedPart(), project.parts().size() - 1)) : std::nullopt;
+}
+
+Playback MainComponent::currentPlayback() const
+{
+    if (const auto loop = currentLoop())
+        return playbackOfLoop (project.events(), project.parts(), isLayering() ? layerPart : std::min (timeline.selectedPart(), project.parts().size() - 1), *loop);
+
+    return playbackOfTake (project.events(), project.parts());
+}
+
+void MainComponent::toggleLoop()
+{
+    if (transport != Transport::stopped) return;
+    loopOn = ! loopOn && shown().tempoKnown;
+    refresh();
+}
+
+/** Records on top of the loop. The loop begins if it was not playing yet, and simply goes on otherwise. */
+void MainComponent::startLayer()
+{
+    const auto loop = currentLoop();
+    if (! loop) return showError (tr ("No loop"), tr ("This part has no tempo yet, so it cannot repeat."));
+
+    layerLoop = *loop;
+    layerPart = std::min (timeline.selectedPart(), project.parts().size() - 1);
+    if (! audio.isPlaying()) togglePlayback();
+    if (! audio.isPlaying()) return;
+
+    take.clear();
+    take.reserve (20'000);
+    recorder.start (MidiInputController::nowNs());
+    transport = Transport::layering;
+    refresh();
+}
+
+void MainComponent::followLayer()
+{
+    recorder.drain (take);
+    if (transport == Transport::finishingLayer) return finishLayer();
+    if (ticks % 3 != 0) return;
+
+    // Keys that are still down grow along.
+    if (auto layer = makeLayer (take, audio.loopBeganNs() - recorder.startedAt().value_or (0), layerLoop))
+        timeline.showNewLayer (notesOf (*layer));
+}
+
+void MainComponent::finishLayer()
+{
+    auto layer = makeLayer (take, audio.loopBeganNs() - recorder.startedAt().value_or (0), layerLoop);
+    takeCounters = recorder.counters();
+    take = {};
+    transport = Transport::stopped;
+    timeline.showNewLayer ({});
+
+    if (! layer) return refresh();
+    auto parts = project.parts();
+    parts[layerPart].layers.push_back (std::move (*layer));
+    applyEdit (std::move (parts), false);
+}
+
 void MainComponent::togglePlayback()
 {
+    if (transport == Transport::layering) toggleRecording();
     if (audio.isPlaying()) return stopPlayback();
     if (transport != Transport::stopped || project.events().empty()) return;
 
@@ -375,9 +453,9 @@ void MainComponent::togglePlayback()
         return showError (tr ("No audio output"), tr ("Choose an output under Sound."));
 
     // From the end there is nothing to hear, so start again.
-    const auto end = project.events().back().time;
-    if (playFrom >= end) playFrom = {};
-    audio.start (project.events(), clicksFor (project.parts(), end), playFrom);
+    auto playback = currentPlayback();
+    if (! playback.loops && playFrom >= playback.end) playFrom = {};
+    audio.start (std::move (playback), playFrom);
     showPlayback();
 }
 
@@ -395,8 +473,7 @@ void MainComponent::seek (PerformanceTime time)
 
     if (audio.isPlaying())
     {
-        audio.stop();
-        togglePlayback();
+        audio.start (currentPlayback(), playFrom);
     }
 }
 
@@ -555,6 +632,7 @@ void MainComponent::newProject()
     {
         stopPlayback();
         playFrom = {};
+        loopOn = false;
         timeline.setCursor ({}, false);
         ++analysisRequest;
         analysing = false;
@@ -589,6 +667,7 @@ void MainComponent::openFile (const juce::File& file)
         return showError (tr ("Cannot open project"), file.getFileName() + ": " + r.getErrorMessage() + ".\n" + tr ("The file was not changed."));
 
     playFrom = {};
+    loopOn = false;
     timeline.setCursor ({}, false);
     ++analysisRequest;
     analysing = false;
@@ -665,6 +744,7 @@ void MainComponent::showTexts()
     clickButton.setButtonText (tr ("Click"));
     clickButton.setTooltip (tr ("Hear the beats that FlowLive follows, while playing and during playback"));
     playButton.setTooltip (tr ("Play the take with the click (P)"));
+    loopButton.setTooltip (tr ("Repeat the selected part, to play layers over it (L)"));
     undoButton.setTooltip (tr ("Undo"));
     redoButton.setTooltip (tr ("Redo"));
     zoomOutButton.setTooltip (tr ("Zoom out"));
@@ -726,7 +806,15 @@ void MainComponent::refresh()
 
     // Corrections are audible at once.
     if (audio.isPlaying() && ! project.events().empty())
-        audio.setClicks (clicksFor (project.parts(), project.events().back().time));
+        audio.change (currentPlayback());
+
+    const auto isLooping = currentLoop().has_value();
+    timeline.setLoop (currentLoop());
+    timeline.setInterceptsMouseClicks (! isLayering(), true);
+    loopButton.setToggleState (loopOn, juce::dontSendNotification);
+    layerPanel.setVisible (transport != Transport::recording && transport != Transport::finishing && ! project.events().empty());
+    layerPanel.setEnabled (transport == Transport::stopped);
+    layerPanel.show (project.parts(), timeline.selectedPart());
 
     showPadButton();
     showPedal();
@@ -735,13 +823,14 @@ void MainComponent::refresh()
     const auto hasTake = stopped && ! project.events().empty();
     const auto tempoEditable = hasTake && s.tempoKnown;
 
-    recordButton.setTooltip (transport == Transport::recording ? tr ("Stop (space)") : tr ("Record (space)"));
-    recordButton.setToggleState (transport == Transport::recording, juce::dontSendNotification);
+    recordButton.setTooltip (transport == Transport::recording || isLayering() ? tr ("Stop (space)") : isLooping ? tr ("Record a layer over the loop (space)") : tr ("Record (space)"));
+    recordButton.setToggleState (transport == Transport::recording || isLayering(), juce::dontSendNotification);
 
     for (auto* c : std::initializer_list<juce::Component*> { &newButton, &openButton, &deviceBox }) c->setEnabled (stopped);
     for (auto* c : std::initializer_list<juce::Component*> { &saveButton, &keyBox }) c->setEnabled (hasTake);
     exportButton.setEnabled (hasTake && ! analysing);
-    playButton.setEnabled (hasTake);
+    playButton.setEnabled (hasTake || isLayering());
+    loopButton.setEnabled (hasTake && (s.tempoKnown || loopOn));
     halfButton.setEnabled (tempoEditable);
     doubleButton.setEnabled (tempoEditable);
     automaticButton.setEnabled (hasTake && ! analysing);
@@ -758,7 +847,7 @@ void MainComponent::refresh()
     else if (transport == Transport::recording) detail = tr ("Finding your tempo");
     else if (hasTake && analysing) detail = tr ("Analysing…");
     else if (hasTake && ! s.tempoKnown) detail = tr ("Tempo unknown");
-    else if (hasTake)
+    else if (hasTake || isLayering())
     {
         const auto& map = s.tempoMap;
         const auto minutes = (map.beatTimes().back().seconds() - map.beatTimes().front().seconds()) / 60.0;
@@ -777,6 +866,10 @@ void MainComponent::refresh()
 
     if (transport == Transport::recording)
         statusLabel.setText (isWaitingForFirstNote() ? tr ("Ready. Recording starts with your first note.") : tr ("Recording"), juce::dontSendNotification);
+    else if (isLayering())
+        statusLabel.setText (tr ("Recording a layer. Stop with space; the loop goes on."), juce::dontSendNotification);
+    else if (isLooping)
+        statusLabel.setText (tr ("Loop of %1 bars. Record with space to add a layer.").replace ("%1", juce::String (currentLoop()->bars)) + recordingWarnings(), juce::dontSendNotification);
     else if (! hasTake)
         statusLabel.setText ({}, juce::dontSendNotification);
     else
@@ -836,13 +929,15 @@ void MainComponent::resized()
 
     playButton.setBounds (juce::Rectangle<int> (40, 36).withCentre ({ recordButton.getX() - 26, header.getCentreY() }));
 
-    auto left = header.withRight (playButton.getX() - 4);
+    loopButton.setBounds (playButton.getBounds().translated (-42, 0));
+
+    auto left = header.withRight (loopButton.getX() - 4);
     logoArea = left.removeFromLeft (38).withSizeKeepingCentre (38, 44);
     left.removeFromLeft (8);
     wordmarkArea = left.removeFromLeft (98);
-    place (left, newButton, 88, 32);
-    place (left, openButton, 96, 32);
-    place (left, saveButton, 96, 32);
+    place (left, newButton, 80, 32);
+    place (left, openButton, 90, 32);
+    place (left, saveButton, 88, 32);
 
     auto right = header.withLeft (timeLabel.getRight() + 4);
     place (right, exportButton, 172, 36, true);
@@ -873,6 +968,8 @@ void MainComponent::resized()
 
     readout.setBounds (lane (TimelineView::Lane::notes).reduced (14, 0).withTrimmedTop (36).withHeight (160));
 
+    layerPanel.setBounds (lane (TimelineView::Lane::notes).reduced (14, 0).withTrimmedTop (32).withTrimmedBottom (4));
+
     place (footer, zoomAllButton, 36, 28, true);
     place (footer, zoomInButton, 36, 28, true);
     place (footer, zoomOutButton, 36, 28, true);
@@ -891,8 +988,9 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto command = [&] (int code, int extra = 0) { return key == juce::KeyPress (code, juce::ModifierKeys::commandModifier | extra, 0); };
 
-    if (key == juce::KeyPress::spaceKey) { if (audio.isPlaying()) stopPlayback(); else toggleRecording(); }
+    if (key == juce::KeyPress::spaceKey) { if (audio.isPlaying() && ! loopOn) stopPlayback(); else toggleRecording(); }
     else if (key.getTextCharacter() == 'p' && ! key.getModifiers().isAnyModifierKeyDown()) togglePlayback();
+    else if (key.getTextCharacter() == 'l' && ! key.getModifiers().isAnyModifierKeyDown()) toggleLoop();
     else if (key == juce::KeyPress::returnKey && transport == Transport::recording) startPart (MidiInputController::nowNs());
     else if (command ('n')) newProject();
     else if (command ('o')) chooseAndOpen();

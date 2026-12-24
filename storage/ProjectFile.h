@@ -8,7 +8,7 @@
 namespace flow::storage
 {
 
-inline constexpr int schemaVersion = 3;
+inline constexpr int schemaVersion = 4;
 
 juce::String toJson (const Project&);
 

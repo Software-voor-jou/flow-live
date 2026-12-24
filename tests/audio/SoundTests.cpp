@@ -106,6 +106,12 @@ namespace
         return found;
     }
 
+    Playback once (std::vector<MidiEvent> events, std::vector<Click> clicks = {})
+    {
+        const auto end = events.back().time;
+        return { std::move (events), std::move (clicks), {}, end, false };
+    }
+
     juce::MidiMessage now (juce::MidiMessage m) { m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001); return m; }
 
     Project recording (const char* name)
@@ -127,7 +133,7 @@ TEST ("sound: the click is heard on the beat, at any rate and block size")
         {
             SoundRenderer r;
             r.prepare (rate, block);
-            r.start ({ event (0.0, 0x90, 60, 80), event (5.0, 0x80, 60, 0) }, clicks, at (0.0));
+            r.start (once ({ event (0.0, 0x90, 60, 80), event (5.0, 0x80, 60, 0) }, clicks), at (0.0));
             const auto found = hits (render (r, 5.5), rate);
             CHECK_MSG (found.size() == clicks.size(), found.size());
 
@@ -252,7 +258,7 @@ TEST ("sound: a take is played back exactly, down to the sample")
         r.onEnd = [&] { ++ends; };
         r.prepare (48000.0, 256);
         r.setInstrument (std::make_unique<Probe> (log));
-        r.start (events, {}, at (0.0));
+        r.start (once (events), at (0.0));
         CHECK (r.isPlaying());
         render (r, events.back().time.seconds() + 3.0);
 
@@ -284,7 +290,7 @@ TEST ("sound: stopping, seeking and the end leave no note hanging")
         SoundRenderer r;
         r.prepare (44100.0, 512);
         r.setInstrument (std::make_unique<Probe> (log));
-        r.start (held, {}, at (0.0));
+        r.start (once (held), at (0.0));
         render (r, 0.5);
         CHECK (log.down == (std::set<int> { 60, 67 }));
 
@@ -294,7 +300,7 @@ TEST ("sound: stopping, seeking and the end leave no note hanging")
         log.heard.clear();
 
         if (how == 0) r.stop();
-        if (how == 1) r.start (held, {}, at (0.05));
+        if (how == 1) r.start (once (held), at (0.05));
         render (r, how == 2 ? 3.0 : 0.02);
         CHECK (log.down == (std::set<int> { 48 }));
         CHECK (std::any_of (log.heard.begin(), log.heard.end(), isPedalUp));
@@ -305,7 +311,7 @@ TEST ("sound: stopping, seeking and the end leave no note hanging")
     SoundRenderer r;
     r.prepare (44100.0, 512);
     r.setPiano (makePiano());
-    r.start (held, {}, at (0.0));
+    r.start (once (held), at (0.0));
     CHECK (render (r, 0.5).getMagnitude (0, 22050) > 0.02f);
     r.stop();
     render (r, 1.0);
@@ -320,7 +326,7 @@ TEST ("sound: changing the instrument or the output cleans up and goes on")
         r.setInstrument (std::make_unique<Probe> (first));                  // before there is an output
         r.prepare (44100.0, 512);
         CHECK (first.rate == 44100.0);
-        r.start ({ event (0.0, 0x90, 60, 90), event (9.0, 0x80, 60, 0) }, {}, at (0.0));
+        r.start (once ({ event (0.0, 0x90, 60, 90), event (9.0, 0x80, 60, 0) }), at (0.0));
         render (r, 0.1);
 
         r.release();                                                        // another output, rate and buffer
@@ -355,7 +361,7 @@ TEST ("sound: any number of loud notes stays within bounds, on one to eight outp
         std::vector<Click> clicks;
         for (int i = 0; i < 400; ++i) events.push_back (event (i * 0.004, i % 5 == 0 ? 0x80 : 0x90, static_cast<int> (random.between (0.0, 127.9)), 127));
         for (int i = 0; i < 40; ++i) clicks.push_back ({ at (i * 0.03), true });
-        r.start (events, clicks, at (0.0));
+        r.start (once (events, clicks), at (0.0));
 
         const auto audio = render (r, 2.0, channels);
         auto good = true;
@@ -380,8 +386,11 @@ TEST ("sound: playing, seeking and changing sounds while audio runs is safe")
     {
         if (i % 3 == 0) r.setInstrument (std::make_unique<Probe> (log[(i / 3) % 2]));
         if (i % 3 == 1) r.setPiano (makePiano());
-        r.start ({ event (0.0, 0x90, 60, 90), event (0.05, 0x80, 60, 0) }, { { at (0.01), true } }, at (0.0));
-        r.setClicks ({ { at (0.02), false } });
+        auto p = once ({ event (0.0, 0x90, 60, 90), event (0.05, 0x80, 60, 0) }, { { at (0.01), true } });
+        p.loops = i % 2 == 0;
+        r.start (p, at (0.0));
+        p.clicks.clear();
+        r.change (p);
         r.expectBeat ({ i * 1'000'000LL, 500'000'000, 1, 4 });
         std::this_thread::sleep_for (std::chrono::milliseconds (1));
         if (i % 4 == 0) r.stop();
@@ -392,4 +401,43 @@ TEST ("sound: playing, seeking and changing sounds while audio runs is safe")
     keys.join();
     r.setPiano (nullptr);
     CHECK (log[0].alive == 0 && log[1].alive == 0);
+}
+
+TEST ("sound: a loop repeats without a gap, and tells when its first pass began")
+{
+    for (const auto block : { 64, 441, 4096 })                              // the last is longer than some beats
+    {
+        Log log;
+        SoundRenderer r;
+        r.prepare (44100.0, block);
+        r.setInstrument (std::make_unique<Probe> (log));
+
+        // Starts inside the loop. The note at the end wraps around, so the first pass opens with its note-off.
+        const Playback loop { { event (1.0, 0x80, 72, 0), event (1.1, 0x90, 60, 90), event (1.2, 0x80, 60, 0), event (1.65, 0x90, 72, 90) },
+                              { { at (1.05), true }, { at (1.4), false } }, at (1.0), at (1.7003), true };
+        r.start (loop, at (1.5));
+        constexpr std::int64_t clock = 5'000'000'000'000;
+        const auto audio = render (r, 7.2, 2, clock);
+        CHECK (r.isPlaying());
+        CHECK_MSG (std::abs (r.loopBeganNs() - (clock - 500'000'000)) < 100'000, r.loopBeganNs() - clock);
+
+        std::vector<double> struck, clicks;
+        for (const auto& h : log.heard) if (h.message.isNoteOn() && h.message.getNoteNumber() == 60) struck.push_back (static_cast<double> (h.sample) / 44100.0);
+        CHECK_MSG (struck.size() == 10, struck.size());
+        for (std::size_t i = 0; i < struck.size(); ++i) CHECK_MSG (std::abs (struck[i] - (0.2003 + 0.1 + 0.7003 * static_cast<double> (i))) < 0.0001, struck[i]);
+        CHECK (r.position() >= loop.start && r.position() < loop.end);
+
+        // A correction of the clicks leaves the notes alone; other music lets go of them.
+        log.heard.clear();
+        auto other = loop;
+        other.clicks.clear();
+        r.change (other);
+        render (r, block / 44100.0);
+        CHECK (std::none_of (log.heard.begin(), log.heard.end(), [] (const auto& h) { return h.message.isSustainPedalOff(); }));
+        other.events.clear();
+        other.end = at (1.3);
+        r.change (other);
+        render (r, 0.5);
+        CHECK (log.down.empty() && r.isPlaying() && r.position() < other.end);
+    }
 }

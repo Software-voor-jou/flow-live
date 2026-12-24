@@ -1,7 +1,7 @@
 #pragma once
 
 #include "flow/LiveTracker.h"
-#include "flow/Part.h"
+#include "flow/Playback.h"
 
 #include "Language.h"
 
@@ -34,6 +34,12 @@ public:
     void setCursor (flow::PerformanceTime, bool isPlaying);
 
     void show (const std::vector<flow::Note>&, const flow::Parts&);
+
+    /** The stretch that repeats, or none. */
+    void setLoop (std::optional<flow::Loop>);
+
+    /** The layer that is being recorded. Its notes lie where they will sound. */
+    void showNewLayer (std::vector<flow::Note>);
 
     /** The same view while recording. What is not settled yet is drawn as provisional, and
         a part that is about to begin as a flag. */
@@ -101,9 +107,14 @@ private:
     juce::Colour tempoColour (double bpm) const;
     void paintMarkers (juce::Graphics&);
     void paintNotes (juce::Graphics&);
+    void paintLoop (juce::Graphics&);
 
     std::vector<flow::Note> notes;
     flow::Parts parts = flow::Parts (1);
+    struct LayerNotes { std::vector<flow::Note> notes; juce::Colour colour; bool muted = false; };
+    std::vector<LayerNotes> layerNotes;     ///< Of all parts.
+    std::vector<flow::Note> newLayer;
+    std::optional<flow::Loop> loop;
     std::size_t selected = 0;
     std::vector<std::vector<flow::LiveState::TempoPoint>> tempoLines;    ///< One for each part, never empty.
     std::optional<flow::PerformanceTime> nextPart;

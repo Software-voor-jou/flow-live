@@ -76,35 +76,39 @@ void SoundRenderer::play (const juce::MidiMessage& message)
     if (isReady()) keyboard.addMessageToQueue (message);
 }
 
-void SoundRenderer::start (std::vector<flow::MidiEvent> events, std::vector<flow::Click> clicks, flow::PerformanceTime from)
+void SoundRenderer::start (flow::Playback playback, flow::PerformanceTime from)
 {
     if (! isReady()) return;
 
-    auto next = std::make_unique<Score>();
-    next->endNs = events.empty() ? 0 : events.back().time.ns + tailNs;
-    next->events = std::move (events);
-    next->clicks = std::move (clicks);
+    auto next = std::make_unique<flow::Playback> (std::move (playback));
+    const auto outside = from < next->start || from >= next->end;
+    const auto at = next->loops && outside ? next->start.ns : std::max<std::int64_t> (0, from.ns);
 
     {
         const juce::SpinLock::ScopedLockType lock (exchange);
         std::swap (score, next);
-        playNs = std::max<std::int64_t> (0, from.ns);
+        playNs = at;
+        passes = 0;
         shouldRelease = true;
         playing = true;
     }
 
-    positionNs = std::max<std::int64_t> (0, from.ns);
+    positionNs = at;
 }
 
-void SoundRenderer::setClicks (std::vector<flow::Click> clicks)
+void SoundRenderer::change (flow::Playback playback)
 {
+    auto next = std::make_unique<flow::Playback> (std::move (playback));
     const juce::SpinLock::ScopedLockType lock (exchange);
-    if (score != nullptr) std::swap (score->clicks, clicks);
+    if (score == nullptr) return;
+    const auto isSameMusic = score->events == next->events && score->start == next->start && score->end == next->end;
+    std::swap (score, next);
+    if (! isSameMusic) shouldRelease = true;
 }
 
 void SoundRenderer::stop()
 {
-    std::unique_ptr<Score> old;
+    std::unique_ptr<flow::Playback> old;
     const juce::SpinLock::ScopedLockType lock (exchange);
     if (playing.exchange (false)) shouldRelease = true;
     std::swap (score, old);
@@ -134,7 +138,7 @@ void SoundRenderer::render (float* const* out, int numOut, int numSamples, std::
     if (std::exchange (shouldRelease, false)) releaseNotes();
 
     if (playing.load())
-        collectPlayback (numSamples);
+        collectPlayback (numSamples, heardAtNs);
     else
     {
         if (const auto s = liveClick.between (heardAtNs, heardAtNs + samplesToNs (numSamples, sampleRate)))
@@ -152,26 +156,48 @@ void SoundRenderer::render (float* const* out, int numOut, int numSamples, std::
         juce::FloatVectorOperations::clip (out[c], out[c], -1.0f, 1.0f, numSamples);
 }
 
-void SoundRenderer::collectPlayback (int numSamples)
+void SoundRenderer::collectPlayback (int numSamples, std::int64_t heardAtNs)
 {
-    const auto end = playNs + samplesToNs (numSamples, sampleRate);
-    const auto offset = [&] (flow::PerformanceTime t) { return juce::jlimit (0, numSamples - 1, static_cast<int> (static_cast<double> (t.ns - playNs) * 1.0e-9 * sampleRate)); };
+    const auto toSample = [&] (std::int64_t ns) { return juce::jlimit (0, numSamples - 1, static_cast<int> (static_cast<double> (ns) * 1.0e-9 * sampleRate)); };
     const auto isBefore = [] (const auto& e, std::int64_t t) { return e.time.ns < t; };
+    const auto length = score->end.ns - score->start.ns;
+    const auto repeats = score->loops && length > 0;
 
-    for (auto e = std::lower_bound (score->events.begin(), score->events.end(), playNs, isBefore); e != score->events.end() && e->time.ns < end; ++e)
+    // Another loop may have been put in place that ends earlier.
+    if (repeats && (playNs >= score->end.ns || playNs < score->start.ns)) playNs = score->start.ns;
+    beganNs.store (heardAtNs - (playNs - score->start.ns) - passes * length);
+
+    // A block runs across the end of the loop in pieces.
+    const auto blockNs = samplesToNs (numSamples, sampleRate);
+    auto done = std::int64_t { 0 };
+
+    while (done < blockNs)
     {
-        messages.addEvent (e->bytes.data(), e->size, offset (e->time));
-        const auto type = e->bytes[0] & 0xf0;
-        if (type == 0x90 || type == 0x80) sounding[e->bytes[0] & 0x0f][e->bytes[1] & 0x7f] = type == 0x90 && e->bytes[2] > 0;
+        const auto end = repeats ? std::min (score->end.ns, playNs + blockNs - done) : playNs + blockNs - done;
+        const auto offset = [&] (flow::PerformanceTime t) { return toSample (t.ns - playNs + done); };
+
+        for (auto e = std::lower_bound (score->events.begin(), score->events.end(), playNs, isBefore); e != score->events.end() && e->time.ns < end; ++e)
+        {
+            messages.addEvent (e->bytes.data(), e->size, offset (e->time));
+            if (e->isNoteOn() || e->isNoteOff()) sounding[e->channel()][e->bytes[1] & 0x7f] = e->isNoteOn();
+        }
+
+        for (auto c = std::lower_bound (score->clicks.begin(), score->clicks.end(), playNs, isBefore); c != score->clicks.end() && c->time.ns < end; ++c)
+            startClick (offset (c->time), c->startsBar);
+
+        done += end - playNs;
+        playNs = end;
+
+        if (repeats && playNs >= score->end.ns)
+        {
+            playNs = score->start.ns;
+            ++passes;
+        }
     }
 
-    for (auto c = std::lower_bound (score->clicks.begin(), score->clicks.end(), playNs, isBefore); c != score->clicks.end() && c->time.ns < end; ++c)
-        startClick (offset (c->time), c->startsBar);
+    positionNs.store (playNs);
 
-    playNs = end;
-    positionNs.store (end);
-
-    if (playNs >= score->endNs)
+    if (! repeats && playNs >= score->end.ns + tailNs)
     {
         playing = false;
         shouldRelease = true;

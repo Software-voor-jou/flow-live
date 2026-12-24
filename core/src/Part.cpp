@@ -101,6 +101,10 @@ std::optional<Parts> startAt (Parts parts, const std::vector<Note>& notes, Perfo
 
     auto& before = parts[index - 1].interpretation;
     auto& after = parts[index].interpretation;
+    // A layer sounds in every part that its notes fall in.
+    parts[index].mix = parts[index - 1].mix;
+    parts[index].layers = parts[index - 1].layers;
+    parts[index - 1].loopBars = 0;
     after.markers.clear();
     after.dismissed.clear();
     divideMarkers (before, after, start);
@@ -146,6 +150,13 @@ std::optional<Parts> joinWithPrevious (Parts parts, std::size_t index)
     before.tempoIsUserEdited = before.tempoIsUserEdited || after.tempoIsUserEdited;
     before.markers.insert (before.markers.end(), after.markers.begin(), after.markers.end());
     before.dismissed.insert (before.dismissed.end(), after.dismissed.begin(), after.dismissed.end());
+
+    // What was split comes together again; the rest is added.
+    for (const auto& layer : parts[index].layers)
+        if (std::none_of (parts[index - 1].layers.begin(), parts[index - 1].layers.end(), [&] (const Layer& l) { return l.events == layer.events && l.loopStart == layer.loopStart; }))
+            parts[index - 1].layers.push_back (layer);
+
+    parts[index - 1].loopBars = 0;
     parts.erase (parts.begin() + static_cast<std::ptrdiff_t> (index));
     return parts;
 }

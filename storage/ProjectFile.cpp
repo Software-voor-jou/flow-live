@@ -131,6 +131,38 @@ namespace
         return s;
     }
 
+    std::vector<MidiEvent> readEvents (const var& list)
+    {
+        std::vector<MidiEvent> events;
+        PerformanceTime previous;
+
+        for (const auto& item : array (list))
+        {
+            const auto& fields = array (item);
+            if (fields.size() < 3 || fields.size() > 4) fail (TRANS ("invalid MIDI event"));
+
+            MidiEvent e;
+            e.time = time (fields[0]);
+            e.size = static_cast<std::uint8_t> (fields.size() - 1);
+            for (int i = 0; i < e.size; ++i)
+                e.bytes[static_cast<std::size_t> (i)] = static_cast<std::uint8_t> (integer (fields[i + 1], 0, 255));
+
+            if (! isValidChannelMessage (e.bytes.data(), e.size) || (! events.empty() && e.time < previous)) fail (TRANS ("invalid MIDI event"));
+            previous = e.time;
+            events.push_back (e);
+        }
+
+        return events;
+    }
+
+    Mix readMix (const var& v) { return { boolean (member (v, "muted")), boolean (member (v, "solo")), fraction (member (v, "volume")) }; }
+
+    Layer readLayer (const var& v)
+    {
+        return { text (member (v, "name")), std::make_shared<const std::vector<MidiEvent>> (readEvents (member (v, "events"))),
+                 time (member (v, "loopStartNs")), integer (member (v, "loopNs"), 1, maxTimeNs), readMix (v) };
+    }
+
     Project parse (const juce::String& json)
     {
         var root;
@@ -146,24 +178,8 @@ namespace
         if (version > schemaVersion)
             fail (TRANS ("created by a newer version of FlowLive"));
 
-        std::vector<MidiEvent> events;
-        PerformanceTime previous;
-
-        for (const auto& item : array (member (root, "events")))
-        {
-            const auto& fields = array (item);
-            if (fields.size() < 3 || fields.size() > 4) fail (TRANS ("invalid MIDI event"));
-
-            MidiEvent e;
-            e.time = time (fields[0]);
-            e.size = static_cast<std::uint8_t> (fields.size() - 1);
-            for (int i = 0; i < e.size; ++i)
-                e.bytes[static_cast<std::size_t> (i)] = static_cast<std::uint8_t> (integer (fields[i + 1], 0, 255));
-
-            if (! isValidChannelMessage (e.bytes.data(), e.size) || e.time < previous) fail (TRANS ("invalid MIDI event"));
-            previous = e.time;
-            events.push_back (e);
-        }
+        auto events = readEvents (member (root, "events"));
+        if (! events.empty() && events.front().time.ns < 0) fail (TRANS ("invalid MIDI event"));
 
         // Up to schema 2 a project was a single part, written straight into the root.
         if (version < 3)
@@ -174,6 +190,15 @@ namespace
         for (const auto& p : array (member (root, "parts")))
         {
             Part part { text (member (p, "name")), time (member (p, "startNs")), interpretation (p, version) };
+
+            // Before schema 4 there was only what was played in the take.
+            if (version >= 4)
+            {
+                part.mix = readMix (member (p, "mix"));
+                part.loopBars = static_cast<int> (integer (member (p, "loopBars"), 0, 10'000));
+                for (const auto& l : array (member (p, "layers"))) part.layers.push_back (readLayer (l));
+            }
+
             if (! parts.empty() && part.start <= parts.back().start) fail (TRANS ("parts are not in order"));
             parts.push_back (std::move (part));
         }
@@ -182,10 +207,30 @@ namespace
         return Project (std::move (events), std::move (parts));
     }
 
+    var toVar (const std::vector<MidiEvent>& events)
+    {
+        juce::Array<var> list;
+
+        for (const auto& e : events)
+        {
+            juce::Array<var> fields { number (e.time.ns) };
+            for (int i = 0; i < e.size; ++i) fields.add (static_cast<int> (e.bytes[static_cast<std::size_t> (i)]));
+            list.add (var (fields));
+        }
+
+        return list;
+    }
+
+    var toVar (const Layer& l)
+    {
+        return object ({ { "name", string (l.name) }, { "loopStartNs", number (l.loopStart.ns) }, { "loopNs", number (l.loopNs) },
+                         { "muted", l.mix.muted }, { "solo", l.mix.solo }, { "volume", l.mix.volume }, { "events", toVar (*l.events) } });
+    }
+
     var toVar (const Part& part)
     {
         const auto& s = part.interpretation;
-        juce::Array<var> beats, beatConfidence, markers, dismissed, keys;
+        juce::Array<var> beats, beatConfidence, markers, dismissed, keys, layers;
 
         for (const auto& t : s.tempoMap.beatTimes()) beats.add (number (t.ns));
         for (const auto c : s.beatConfidence) beatConfidence.add (c);
@@ -200,32 +245,29 @@ namespace
         for (const auto& k : s.keys)
             keys.add (object ({ { "name", string (k.name) }, { "confidence", k.confidence } }));
 
+        for (const auto& l : part.layers) layers.add (toVar (l));
+        const auto mix = object ({ { "muted", part.mix.muted }, { "solo", part.mix.solo }, { "volume", part.mix.volume } });
+
         const auto meter = s.tempoMap.meter();
         const auto tempo = object ({ { "firstBeat", number (s.tempoMap.firstBeat()) }, { "meterNumerator", meter.numerator }, { "meterDenominator", meter.denominator },
                                      { "beatTimesNs", beats }, { "known", s.tempoKnown }, { "userEdited", s.tempoIsUserEdited },
                                      { "confidence", s.tempoConfidence }, { "beatConfidence", beatConfidence } });
 
         return object ({ { "name", string (part.name) }, { "startNs", number (part.start.ns) }, { "tempo", tempo }, { "markers", markers },
-                         { "dismissed", dismissed }, { "keys", keys }, { "userKey", string (s.userKey) } });
+                         { "dismissed", dismissed }, { "keys", keys }, { "userKey", string (s.userKey) },
+                         { "mix", mix }, { "loopBars", part.loopBars }, { "layers", layers } });
     }
 
 } // namespace
 
 juce::String toJson (const Project& project)
 {
-    juce::Array<var> events, parts;
-
-    for (const auto& e : project.events())
-    {
-        juce::Array<var> fields { number (e.time.ns) };
-        for (int i = 0; i < e.size; ++i) fields.add (static_cast<int> (e.bytes[static_cast<std::size_t> (i)]));
-        events.add (var (fields));
-    }
+    juce::Array<var> parts;
 
     for (const auto& p : project.parts())
         parts.add (toVar (p));
 
-    return juce::JSON::toString (object ({ { "format", "flow-project" }, { "schemaVersion", schemaVersion }, { "events", events }, { "parts", parts } }));
+    return juce::JSON::toString (object ({ { "format", "flow-project" }, { "schemaVersion", schemaVersion }, { "events", toVar (project.events()) }, { "parts", parts } }));
 }
 
 juce::Result fromJson (const juce::String& json, Project& destination)

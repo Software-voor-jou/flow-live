@@ -229,14 +229,36 @@ std::vector<std::uint8_t> exportMidiFile (const std::vector<MidiEvent>& events, 
             tracks[key.first].add (std::max (tickAt (last->time), tickAt (first->time) + 1),
                                    { static_cast<std::uint8_t> (0x80 | key.first), static_cast<std::uint8_t> (key.second), 0x40 });
 
+    // Layer 2 of every part shares a track, and so on.
+    std::vector<Track> layerTracks;
+
+    for (std::size_t i = 0; i < parts.size(); ++i)
+        for (std::size_t j = 0; j < parts[i].layers.size(); ++j)
+        {
+            if (j == layerTracks.size()) layerTracks.emplace_back().add (0, metaEvent (0x03, "Layer " + std::to_string (j + 2)));
+
+            for (const auto& n : notesOf (parts[i].layers[j]))
+            {
+                const auto isLast = i + 1 == parts.size();
+                if (partAt (parts, n.start) != i) continue;
+                const auto on = tickAt (n.start);
+                const auto off = std::max (on + 1, tickAt (isLast ? n.end : std::min (n.end, parts[i + 1].start)));
+                layerTracks[j].add (on, { static_cast<std::uint8_t> (0x90 | n.channel), static_cast<std::uint8_t> (n.pitch), static_cast<std::uint8_t> (n.velocity) });
+                layerTracks[j].add (off, { static_cast<std::uint8_t> (0x80 | n.channel), static_cast<std::uint8_t> (n.pitch), 0x40 });
+            }
+        }
+
     Bytes header, file;
     appendNumber (header, 1, 2);
-    appendNumber (header, static_cast<std::uint32_t> (tracks.size() + 1), 2);
+    appendNumber (header, static_cast<std::uint32_t> (tracks.size() + layerTracks.size() + 1), 2);
     appendNumber (header, ticksPerQuarter, 2);
     appendChunk (file, "MThd", header);
     appendChunk (file, "MTrk", conductor.body());
 
     for (auto& [channel, track] : tracks)
+        appendChunk (file, "MTrk", track.body());
+
+    for (auto& track : layerTracks)
         appendChunk (file, "MTrk", track.body());
 
     return file;

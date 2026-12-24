@@ -40,7 +40,16 @@ Blue is a lower tempo, honey yellow a higher one. The bundle of lines widens whe
 
 The **MIDI** button at the bottom shows every message from every connected device, with filters for device and type.
 
-Keyboard shortcuts: space, return, P, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. Zoom with ⌘ + scroll or by pinching.
+Keyboard shortcuts: space, return, P, L, ⌘N, ⌘O, ⌘S, ⌘E, ⌘Z, ⇧⌘Z. Zoom with ⌘ + scroll or by pinching.
+
+## Loops and layers
+
+1. Select a part and press the loop button or **L**. The part repeats in whole bars, with the breathing tempo you gave it.
+2. Press **Record** or space and play over it. You can go on for as many passes as you like; everything lands on the beat it was played on. Space again ends the layer, and the loop goes on.
+3. On the left of the notes, every layer has mute (**M**), solo (**S**) and volume. Click the name of a layer to remove it; undo brings it back.
+
+The first layer sets the tempo; the others follow it. Your first take is never changed. The loop is as long as you played; right-click the part for another number of bars.
+All layers share one instrument for now, so the volume changes how hard its notes are struck.
 
 ## Sound and click
 

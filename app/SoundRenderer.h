@@ -1,6 +1,6 @@
 #pragma once
 
-#include "flow/Click.h"
+#include "flow/Playback.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -30,11 +30,17 @@ public:
     /** Sounds a message from the keyboard. Never call it for the part pad. */
     void play (const juce::MidiMessage&);
 
-    void start (std::vector<flow::MidiEvent>, std::vector<flow::Click>, flow::PerformanceTime from);
-    void setClicks (std::vector<flow::Click>);
+    void start (flow::Playback, flow::PerformanceTime from);
+
+    /** Something else from the same place on, for corrections and the mix. Notes go on if only the clicks differ. */
+    void change (flow::Playback);
     void stop();
     bool isPlaying() const { return playing.load(); }
     flow::PerformanceTime position() const { return { positionNs.load() }; }
+
+    /** When playback would have begun at the start of its loop, had it never been cut short: the
+        clock on which a layer is recorded. */
+    std::int64_t loopBeganNs() const { return beganNs.load(); }
 
     /** Called on the audio thread when a take has played to its end. */
     std::function<void()> onEnd;
@@ -51,7 +57,7 @@ public:
 
 private:
     void prepareInstrument (juce::AudioProcessor&) const;
-    void collectPlayback (int numSamples);
+    void collectPlayback (int numSamples, std::int64_t heardAtNs);
     void renderSound (int numSamples);
     void startClick (int offset, bool accent);
     void renderClick (float* const* out, int numOut, int numSamples);
@@ -61,14 +67,13 @@ private:
     juce::SpinLock exchange;
     std::unique_ptr<juce::AudioProcessor> instrument;
     std::unique_ptr<juce::Synthesiser> piano;
-    struct Score { std::vector<flow::MidiEvent> events; std::vector<flow::Click> clicks; std::int64_t endNs = 0; };
-    std::unique_ptr<Score> score;
+    std::unique_ptr<flow::Playback> score;
     flow::LiveClick liveClick;
-    std::int64_t playNs = 0;
+    std::int64_t playNs = 0, passes = 0;
     bool shouldRelease = false;
 
     std::atomic<bool> ready { false }, playing { false };
-    std::atomic<std::int64_t> positionNs { 0 };
+    std::atomic<std::int64_t> positionNs { 0 }, beganNs { 0 };
 
     // Audio thread only.
     juce::MidiMessageCollector keyboard;

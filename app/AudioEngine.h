@@ -48,8 +48,9 @@ public:
     //==============================================================================
     // What sounds; see SoundRenderer.
     void play (const juce::MidiMessage& m) { renderer.play (m); }
-    void start (std::vector<flow::MidiEvent> events, std::vector<flow::Click> clicks, flow::PerformanceTime from) { renderer.start (std::move (events), std::move (clicks), from); }
-    void setClicks (std::vector<flow::Click> clicks) { renderer.setClicks (std::move (clicks)); }
+    void start (flow::Playback p, flow::PerformanceTime from) { renderer.start (std::move (p), from); }
+    void change (flow::Playback p) { renderer.change (std::move (p)); }
+    std::int64_t loopBeganNs() const { return renderer.loopBeganNs(); }
     void stop() { renderer.stop(); }
     bool isPlaying() const { return renderer.isPlaying(); }
     flow::PerformanceTime position() const { return renderer.position(); }

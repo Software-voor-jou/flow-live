@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioEngine.h"
+#include "LayerPanel.h"
 #include "LiveReadout.h"
 #include "MidiInputController.h"
 #include "MidiMonitor.h"
@@ -26,7 +27,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
 
 private:
-    enum class Transport { stopped, recording, finishing };
+    enum class Transport { stopped, recording, finishing, layering, finishingLayer };
 
     bool isWaitingForFirstNote() const { return transport == Transport::recording && ! recorder.startedAt().has_value(); }
     void timerCallback() override;
@@ -43,6 +44,15 @@ private:
     void showPedal();
     void toggleMonitor();
     void introducePad();
+
+    /** Whether a layer is being recorded over a loop. */
+    bool isLayering() const { return transport == Transport::layering || transport == Transport::finishingLayer; }
+    void toggleLoop();
+    void startLayer();
+    void followLayer();
+    void finishLayer();
+    std::optional<flow::Loop> currentLoop() const;
+    flow::Playback currentPlayback() const;
 
     void togglePlayback();
     void stopPlayback();
@@ -102,7 +112,7 @@ private:
     IconButton newButton { "file.svg" }, openButton { "folder-open.svg" }, saveButton { "floppy-disk.svg" }, exportButton { "file-export.svg" },
                languageButton { "globe.svg" }, undoButton { "rotate-left.svg" }, redoButton { "rotate-right.svg" },
                zoomOutButton { "magnifying-glass-minus.svg" }, zoomInButton { "magnifying-glass-plus.svg" }, zoomAllButton { "expand.svg" },
-               playButton { "play.svg" }, soundButton { "volume-high.svg" };
+               playButton { "play.svg" }, loopButton { "repeat.svg" }, soundButton { "volume-high.svg" };
     juce::TextButton halfButton { utf8 ("½×") }, doubleButton { utf8 ("2×") }, automaticButton, partButton, monitorButton { "MIDI" }, clickButton;
     juce::ComboBox deviceBox, meterBox, keyBox;
     juce::Label timeLabel, bpmLabel, tempoLabel, statusLabel, pedalLabel;
@@ -111,10 +121,14 @@ private:
     juce::Rectangle<int> activityLight, logoArea, wordmarkArea;
     TimelineView timeline;
     LiveReadout readout;
+    LayerPanel layerPanel;
     PadSetup padSetup { midi };
     std::optional<MidiInputController::Pedal> pedalShown;
     flow::PerformanceTime playFrom;         ///< Where playback starts.
     bool playbackShown = false;
+    bool loopOn = false;
+    flow::Loop layerLoop;                   ///< The loop that is being played over.
+    std::size_t layerPart = 0;
     int partButtonLit = 0;                  ///< Ticks that the button still shows a press of the pad.
     std::unique_ptr<juce::DocumentWindow> monitor;
     std::unique_ptr<juce::FileChooser> chooser;

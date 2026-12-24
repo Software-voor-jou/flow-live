@@ -39,6 +39,17 @@ Tijdens het spelen loopt één `LiveTracker` door; `LiveParts` begint alleen de 
 - `clicksFor` maakt de kliks van een opname uit de tempo-map van elke fase. `LiveClick` plant alleen de eerstvolgende tel, op dezelfde klok als de MIDI-tijden.
 - Een AudioUnit draait in hetzelfde proces. Crasht hij tijdens het laden, dan start FlowLive de volgende keer met de ingebouwde piano.
 
+## Loops en lagen
+
+De opname is laag 1 van elke fase. Een `Layer` is wat je over de loop van een fase speelt. Hij bewaart alle events precies zoals gespeeld, door alle rondes heen, plus de loop van dat moment. `notesOf` vouwt ze terug op de fase. Een andere looplengte of tempocorrectie raakt de opname dus nooit.
+
+- `loopOf`: hele maten vanaf maat 1, tot waar de fase is gespeeld. Een losse slotnoot op de eerste tel erna telt niet als extra maat. De grens ligt een achtste tel vóór de maatstreep, zodat een iets te vroege noot niet wegvalt.
+- `playbackOfLoop` en `playbackOfTake` maken een kant-en-klare lijst events voor de audio-thread, met mute, solo en volume verwerkt. Het pedaal zit al in de nootlengtes, zodat het pedaal van de ene laag de andere niet vasthoudt.
+- `analyseParts` krijgt alleen de noten van de opname. Een laag kan het tempo dus niet veranderen.
+- `SoundRenderer::loopBeganNs` geeft het begin van ronde 0 op de klok van het keyboard. Daarmee krijgt elke gespeelde noot haar plaats in de loop.
+
+**Afwijking van de guardrails:** de audio-thread gebruikt nog een korte spinlock om van muziek of instrument te wisselen, en JUCE's `MidiMessageCollector` met een lock voor de noten van het keyboard. Beide worden alleen heel kort vastgehouden. In projectfase 3 worden ze vervangen door wachtrijen zonder lock.
+
 ## Beslissingen
 
 1. **Twee tijdtypen.** `PerformanceTime` (kloktijd in ns) en `BeatPosition` (tellen) zijn niet in elkaar om te zetten zonder `TempoMap`. Verwisselen is daardoor een compileerfout.

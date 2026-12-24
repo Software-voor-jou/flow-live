@@ -134,7 +134,7 @@ void IconButton::setIcon (const char* iconFile)
 
 void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 {
-    getLookAndFeel().drawButtonBackground (g, *this, findColour (juce::TextButton::buttonColourId), highlighted, down);
+    getLookAndFeel().drawButtonBackground (g, *this, findColour (getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId), highlighted, down);
 
     constexpr float iconSize = 15.0f, gap = 8.0f;
     const auto font = theme::text (15.0f);
@@ -146,7 +146,11 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
     const auto iconArea = content.removeFromLeft (iconSize).withSizeKeepingCentre (iconSize, iconSize);
 
     if (icon != nullptr)
-        icon->drawWithin (g, iconArea, juce::RectanglePlacement::centred, alpha * 0.85f);
+    {
+        const auto drawn = icon->createCopy();
+        if (getToggleState()) drawn->replaceColour (theme::foam, theme::deep);
+        drawn->drawWithin (g, iconArea, juce::RectanglePlacement::centred, alpha * 0.85f);
+    }
 
     g.setColour (theme::foam.withAlpha (alpha));
     g.setFont (font);

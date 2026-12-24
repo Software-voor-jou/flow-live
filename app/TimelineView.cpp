@@ -1,5 +1,6 @@
 #include "TimelineView.h"
 
+#include "LayerPanel.h"
 #include "Theme.h"
 
 using namespace flow;
@@ -39,8 +40,18 @@ void TimelineView::show (const std::vector<Note>& n, const Parts& p)
     dragTime.reset();
     labelEditor.reset();
 
+    layerNotes.clear();
+
+    for (const auto& part : parts)
+    {
+        const auto anySolo = part.mix.solo || std::any_of (part.layers.begin(), part.layers.end(), [] (const Layer& l) { return l.mix.solo; });
+        for (std::size_t i = 0; i < part.layers.size(); ++i)
+            layerNotes.push_back ({ notesOf (part.layers[i]), LayerPanel::colourOf (i), part.layers[i].mix.muted || (anySolo && ! part.layers[i].mix.solo) });
+    }
+
     lengthSeconds = 10.0;
     for (const auto& note : notes) lengthSeconds = std::max (lengthSeconds, note.end.seconds() + 2.0);
+    if (loop) lengthSeconds = std::max (lengthSeconds, loop->end.seconds() + 1.0);
 
     tempoLines.clear();
 
@@ -80,6 +91,22 @@ void TimelineView::showLive (std::vector<Note> n, const Parts& p, const LiveStat
         highBpm = high;
     }
 
+    repaint();
+}
+
+void TimelineView::setLoop (std::optional<Loop> next)
+{
+    if (next == loop) return;
+    loop = next;
+    if (loop) lengthSeconds = std::max (lengthSeconds, loop->end.seconds() + 1.0);
+    updateScrollBar();
+    repaint();
+}
+
+void TimelineView::showNewLayer (std::vector<Note> n)
+{
+    if (n.empty() && newLayer.empty()) return;
+    newLayer = std::move (n);
     repaint();
 }
 
@@ -299,6 +326,7 @@ void TimelineView::paint (juce::Graphics& g)
     eachPart (&TimelineView::paintRuler);
     eachPart (&TimelineView::paintTempo);
     paintNotes (g);
+    paintLoop (g);
     eachPart (&TimelineView::paintMarkers);
 
     for (std::size_t i = 1; i < parts.size(); ++i)
@@ -657,6 +685,23 @@ void TimelineView::paintMarkers (juce::Graphics& g)
     }
 }
 
+/** Outside the loop everything is dimmed. */
+void TimelineView::paintLoop (juce::Graphics& g)
+{
+    if (! loop || recording) return;
+    const auto left = xAt (loop->start), right = xAt (loop->end);
+    const auto ruler = laneBounds (Lane::ruler).toFloat();
+    const auto bottom = static_cast<float> (laneBounds (Lane::notes).getBottom());
+
+    g.setColour (theme::surface.withAlpha (0.62f));
+    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (static_cast<float> (gutter), ruler.getY(), std::max (static_cast<float> (gutter), left), bottom));
+    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (right, ruler.getY(), std::max (right, static_cast<float> (getWidth())), bottom));
+
+    g.setColour (theme::steady);
+    g.fillRoundedRectangle (left, ruler.getY() - 1.0f, right - left, 3.0f, 1.5f);
+    for (const auto x : { left, right }) g.fillRect (x - 0.75f, ruler.getY(), 1.5f, bottom - ruler.getY());
+}
+
 void TimelineView::paintNotes (juce::Graphics& g)
 {
     const auto lane = laneBounds (Lane::notes).toFloat().reduced (0.0f, 10.0f);
@@ -675,10 +720,22 @@ void TimelineView::paintNotes (juce::Graphics& g)
 
     int low = 127, high = 0;
     for (const auto& n : notes) { low = std::min (low, n.pitch); high = std::max (high, n.pitch); }
+    if (! recording)
+        for (const auto& layer : layerNotes)
+            for (const auto& n : layer.notes) { low = std::min (low, n.pitch); high = std::max (high, n.pitch); }
+    for (const auto& n : newLayer) { low = std::min (low, n.pitch); high = std::max (high, n.pitch); }
     low -= 1; high += 1;
 
     const auto height = lane.getHeight() / static_cast<float> (high - low + 1);
     const auto thickness = juce::jlimit (3.0f, 12.0f, height - 1.0f);
+
+    const auto draw = [&] (const Note& n, float x1, float x2, juce::Colour colour, float strength)
+    {
+        const auto y = lane.getY() + (static_cast<float> (high - n.pitch) + 0.5f) * height - thickness * 0.5f;
+        const auto width = std::max (3.0f, x2 - x1 - 1.0f);
+        g.setColour (colour.withAlpha (strength * (0.3f + 0.7f * static_cast<float> (n.velocity) / 127.0f)));
+        g.fillRoundedRectangle (x1, y, width, thickness, std::min (width, thickness) * 0.5f);
+    };
 
     for (const auto& n : notes)
     {
@@ -688,11 +745,15 @@ void TimelineView::paintNotes (juce::Graphics& g)
         const auto part = partAt (parts, n.start);
         const auto& own = parts[part].interpretation;
         const auto colour = ! own.tempoKnown ? theme::steady : tempoColour (shownBpmAt (part, n.start));
-        const auto y = lane.getY() + (static_cast<float> (high - n.pitch) + 0.5f) * height - thickness * 0.5f;
-        const auto width = std::max (3.0f, x2 - x1 - 1.0f);
-        g.setColour (colour.withAlpha (0.3f + 0.7f * static_cast<float> (n.velocity) / 127.0f));
-        g.fillRoundedRectangle (x1, y, width, thickness, std::min (width, thickness) * 0.5f);
+        draw (n, x1, x2, colour, parts[part].mix.muted ? 0.25f : 1.0f);
     }
+
+    if (recording) return;
+
+    for (const auto& layer : layerNotes)
+        for (const auto& n : layer.notes) draw (n, xAt (n.start), xAt (n.end), layer.colour, layer.muted ? 0.25f : 1.0f);
+
+    for (const auto& n : newLayer) draw (n, xAt (n.start), xAt (n.end), theme::record, 1.0f);
 }
 
 //==============================================================================
@@ -898,6 +959,20 @@ void TimelineView::showPartMenu (float x)
     juce::PopupMenu menu;
     menu.addItem (tr ("Rename"), [this, i = selected] { editPartName (i); });
     addPartItems (menu, nearestBeat (timeAt (x)));
+
+    juce::PopupMenu lengths;
+    const auto setBars = [this, i = selected] (int bars)
+    {
+        if (i >= parts.size() || ! onEdit) return;
+        auto next = parts;
+        next[i].loopBars = bars;
+        onEdit (std::move (next), false);
+    };
+    lengths.addItem (tr ("As played"), true, parts[selected].loopBars == 0, [setBars] { setBars (0); });
+    for (const auto bars : { 1, 2, 4, 8, 12, 16, 24, 32 })
+        lengths.addItem (juce::String (bars), true, parts[selected].loopBars == bars, [setBars, bars] { setBars (bars); });
+    menu.addSubMenu (tr ("Bars in the loop"), lengths, parts[selected].interpretation.tempoKnown);
+
     menu.addItem (tr ("Join with the previous part"), selected > 0, false, [this, i = selected]
     {
         if (auto next = part_edit::joinWithPrevious (parts, i); next && onEdit) onEdit (std::move (*next), true);
