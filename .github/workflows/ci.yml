@@ -16,7 +16,7 @@ concurrency:
 jobs:
   app:
     name: Build and test on macOS
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
