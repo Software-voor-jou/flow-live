@@ -5,6 +5,9 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <array>
+#include <bitset>
+
 /** Every message from the keyboard comes in here. It goes on to the recorder and to the sound,
     except what the pad or key for new parts sends: that is neither recorded nor heard. */
 class MidiGate
@@ -37,12 +40,19 @@ public:
 
 protected:
     ~MidiGate() = default;
-    void forgetPedal() { sustain = Pedal::neverSeen; }
+
+    /** The device is gone: ends what it was still holding, because it can no longer do so itself.
+        Only when nothing calls `receive` any more. */
+    void letGo (std::int64_t clockNs);
 
 private:
+    void pass (const juce::MidiMessage&, std::int64_t clockNs);
+
     flow::MidiRecorder& recorder;
     const std::function<void (const juce::MidiMessage&)> heard;
 
+    std::array<std::bitset<128>, 16> keysDown;          ///< MIDI thread. Never contains the pad for new parts.
+    std::bitset<16> pedalsDown;
     std::atomic<juce::uint32> received { 0 };
 
     std::atomic<Pedal> sustain { Pedal::neverSeen };

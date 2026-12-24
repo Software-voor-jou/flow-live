@@ -25,7 +25,7 @@ bool MidiInputController::open (const juce::String& identifier)
 {
     input.reset();
     preferred = identifier;
-    forgetPedal();
+    letGo (nowNs());
 
     if (identifier.isNotEmpty())
         input = juce::MidiInput::openDevice (identifier, this);
@@ -46,7 +46,10 @@ void MidiInputController::refresh()
     };
 
     if (input != nullptr && ! present (input->getIdentifier()))
+    {
         input.reset();
+        letGo (nowNs());
+    }
 
     // Reconnecting the same keyboard resumes it; a different one is only chosen on first use.
     if (input == nullptr && ! available.isEmpty())

@@ -441,3 +441,45 @@ TEST ("sound: a loop repeats without a gap, and tells when its first pass began"
         CHECK (log.down.empty() && r.isPlaying() && r.position() < other.end);
     }
 }
+
+TEST ("sound: a keyboard that is unplugged with keys down leaves no note hanging")
+{
+    Log log;
+    SoundRenderer sound;
+    sound.prepare (48000.0, 128);
+    sound.setInstrument (std::make_unique<Probe> (log));
+
+    MidiRecorder recorder;
+    struct Gate final : MidiGate { using MidiGate::MidiGate; using MidiGate::letGo; } gate (recorder, [&] (const juce::MidiMessage& m) { sound.play (m); });
+    gate.setPartPad (PadId { PadId::Type::note, 9, 36 });
+    recorder.startAtFirstNote();
+
+    const auto send = [&] (double seconds, juce::MidiMessage m) { m.setTimeStamp (1000.0 + seconds); gate.receive (m); };
+    send (0.0, juce::MidiMessage::noteOn (1, 60, 0.8f));
+    send (0.1, juce::MidiMessage::noteOn (2, 64, 0.8f));
+    send (0.2, juce::MidiMessage::noteOn (1, 67, 0.8f));
+    send (0.3, juce::MidiMessage::controllerEvent (1, 64, 127));
+    send (0.4, juce::MidiMessage::noteOff (1, 67));
+    send (0.5, juce::MidiMessage::noteOn (10, 36, 0.8f));                   // the pad is no note, held or not
+    render (sound, 0.05);
+    CHECK (log.down == (std::set<int> { 60, 64 }) && gate.pedal() == MidiGate::Pedal::down);
+
+    gate.letGo (at (1002.0).ns);
+    render (sound, 0.05);
+    CHECK (log.down.empty() && std::any_of (log.heard.end() - 3, log.heard.end(), [] (const auto& h) { return h.message.isSustainPedalOff(); }) && gate.pedal() == MidiGate::Pedal::neverSeen);
+
+    // In the take they end at that moment, and afterwards everything works as before.
+    const auto count = log.heard.size();
+    gate.letGo (at (1003.0).ns);
+    render (sound, 0.05);
+    CHECK (log.heard.size() == count);
+    send (5.0, juce::MidiMessage::noteOn (1, 60, 0.8f));
+    send (5.5, juce::MidiMessage::noteOff (1, 60));
+
+    std::vector<MidiEvent> take;
+    recorder.drain (take);
+    CHECK_MSG (take.size() == 10, take.size());
+    const auto notes = extractNotes (take);
+    CHECK (notes.size() == 4);
+    for (const auto& n : notes) CHECK_MSG (std::abs (n.end.seconds() - (n.start.seconds() > 4.0 ? 5.5 : 2.0)) < 1e-6, n.end.seconds());
+}
